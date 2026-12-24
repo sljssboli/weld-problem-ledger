@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -12,7 +12,7 @@ import '../services/network_info.dart';
 import '../services/scan_service.dart';
 import '../services/upload_service.dart';
 
-const String appVersion = '1.0.1';
+const String appVersion = '1.0.2';
 
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});

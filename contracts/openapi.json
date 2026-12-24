@@ -18,7 +18,7 @@
   "paths": {
     "/api/v1/probe": { "get": { "summary": "探针：确认是否为本系统服务端，仅返回服务元信息，不返回业务数据" } },
     "/api/v1/pair": { "post": { "summary": "用 6 位配对码换取设备令牌（一次性、5 分钟有效、限制尝试次数）" } },
-    "/api/v1/presence": { "post": { "summary": "手动检查后刷新设备最近通信时间，返回服务器时间与 config_version", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/presence": { "post": { "summary": "手动检查后刷新设备最近通信时间，返回服务器时间与 config_version", "security": [{ "deviceToken": [] }] }, "get": { "summary": "兼容旧版客户端的手动状态检查（等价于 POST）", "security": [{ "deviceToken": [] }] } },
     "/api/v1/bootstrap": { "get": { "summary": "拉取线体/工位/班次/班次规则/限制/配置版本", "security": [{ "deviceToken": [] }] } },
     "/api/v1/photos/{sha256}": {
       "put": { "summary": "上传照片（二进制正文；校验 SHA-256、大小、MIME 与图片解码；内容寻址幂等）", "security": [{ "deviceToken": [] }] },

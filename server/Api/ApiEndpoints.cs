@@ -50,7 +50,7 @@ public static class ApiEndpoints
             return Results.Json(result);
         });
 
-        app.MapPost("/api/v1/presence", (HttpContext ctx, DeviceService devices, SettingsService settings, Db db) =>
+        app.MapMethods("/api/v1/presence", new[] { "GET", "POST" }, (HttpContext ctx, DeviceService devices, SettingsService settings, Db db) =>
         {
             var device = RequireDevice(ctx, devices);
             devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());

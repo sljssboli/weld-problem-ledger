@@ -154,7 +154,18 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> presence() => _getJson('/api/v1/presence');
+  Future<Map<String, dynamic>> presence() async {
+    final dio = await _authedDio();
+    try {
+      final resp = await dio.post('/api/v1/presence', data: <String, dynamic>{});
+      if (resp.statusCode == 200 && resp.data is Map) {
+        return Map<String, dynamic>.from(resp.data as Map);
+      }
+      throw _extractError(resp.data is Map ? Map<String, dynamic>.from(resp.data as Map) : {}, resp.statusCode);
+    } on DioException catch (e) {
+      throw _dioError(e);
+    }
+  }
 
   Future<Map<String, dynamic>> bootstrap() => _getJson('/api/v1/bootstrap');
 
