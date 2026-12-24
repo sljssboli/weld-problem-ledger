@@ -52,6 +52,13 @@ android {
         }
     }
 
+    lint {
+        // camera_android_camerax 的 lintVital 在 CI 上触发 lint 内部异常（JavaDocParser NoSuchMethodError），
+        // 发布构建跳过 lint 检查；单元测试与 Dart analyze 仍然在 CI 中执行。
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
             signingConfig = if (hasReleaseKeystore) {
