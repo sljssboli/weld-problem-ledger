@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../data/db.dart';
 import '../data/preview_bus.dart';
+import '../models/util.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -55,8 +56,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
     if (!mounted) return;
+    final normalizedNickname = (n == null || n.isEmpty || n == legacyDefaultDeviceOperator) ? defaultDeviceOperator : n;
+    if (n != normalizedNickname) {
+      await AppDb.instance.setSetting('device_nickname', normalizedNickname);
+    }
+    if (!mounted) return;
     setState(() {
-      _nickname = (n == null || n.isEmpty) ? '焊装记录-手机' : n;
+      _nickname = normalizedNickname;
       _quality = q ?? 'hd';
       _serverName = sName;
       _serverHost = sHost;
@@ -149,7 +155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 8),
                       TextFormField(
                         initialValue: _nickname,
-                        decoration: const InputDecoration(labelText: '设备昵称（记录人标签默认使用）'),
+                        decoration: const InputDecoration(labelText: '故障信息记录人员（记录人标签默认使用）'),
                         onChanged: (v) async {
                           _nickname = v.trim();
                           await AppDb.instance.setSetting('device_nickname', _nickname);

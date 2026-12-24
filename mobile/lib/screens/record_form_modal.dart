@@ -111,7 +111,8 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   Future<String> _deviceNickname() async {
     final n = await AppDb.instance.getSetting('device_nickname');
-    return (n == null || n.isEmpty) ? '焊装记录-手机' : n;
+    if (n == null || n.isEmpty || n == legacyDefaultDeviceOperator) return defaultDeviceOperator;
+    return n;
   }
 
   List<Map<String, dynamic>> get _lineStations => _stations.where((s) => s['line_id'] == _lineId).toList();

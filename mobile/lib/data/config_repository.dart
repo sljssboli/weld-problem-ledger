@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../data/db.dart';
 import '../models/models.dart';
+import '../models/util.dart';
 
 /// 服务器配置（地址/端口/证书指纹/设备令牌）。令牌保存在安全存储里由调用方注入。
 class ConfigRepository {
@@ -71,9 +72,9 @@ class ConfigRepository {
 
   Future<String> getDeviceNickname() async {
     final n = await AppDb.instance.getSetting('device_nickname');
-    if (n != null && n.isNotEmpty) return n;
-    await AppDb.instance.setSetting('device_nickname', '焊装记录-手机');
-    return '焊装记录-手机';
+    if (n != null && n.isNotEmpty && n != legacyDefaultDeviceOperator) return n;
+    await AppDb.instance.setSetting('device_nickname', defaultDeviceOperator);
+    return defaultDeviceOperator;
   }
 
   Future<void> setDeviceNickname(String name) async {

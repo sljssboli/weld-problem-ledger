@@ -1,6 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
 
+/// 故障信息记录人员（设备/记录人标签）的默认值与旧版默认值。
+const String defaultDeviceOperator = '记录人员 - 张三';
+const String legacyDefaultDeviceOperator = '焊装记录-手机';
+
 String nowIsoLocal() {
   final d = DateTime.now();
   return toIsoLocal(d);

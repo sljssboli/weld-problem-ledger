@@ -12,7 +12,7 @@ import '../services/network_info.dart';
 import '../services/scan_service.dart';
 import '../services/upload_service.dart';
 
-const String appVersion = '1.0.6';
+const String appVersion = '1.0.7';
 
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});
@@ -91,7 +91,7 @@ class _ServerScreenState extends State<ServerScreen> {
       } catch (_) {}
     }
     final nickname = await AppDb.instance.getSetting('device_nickname');
-    _deviceNameCtrl.text = (nickname == null || nickname.isEmpty) ? '焊装记录-手机' : nickname;
+    _deviceNameCtrl.text = (nickname == null || nickname.isEmpty || nickname == legacyDefaultDeviceOperator) ? defaultDeviceOperator : nickname;
     await _refreshNetwork();
     await _refreshPending();
   }
@@ -186,7 +186,7 @@ class _ServerScreenState extends State<ServerScreen> {
     final code = _pairCodeCtrl.text.trim();
     if (code.length != 6 || int.tryParse(code) == null) { setState(() => _pairError = '配对码应为 6 位数字'); return; }
     final deviceName = _deviceNameCtrl.text.trim();
-    if (deviceName.isEmpty) { setState(() => _pairError = '请填写设备昵称'); return; }
+    if (deviceName.isEmpty) { setState(() => _pairError = '请填写故障信息记录人员'); return; }
     setState(() { _pairing = true; _pairError = null; });
     try {
       await AppDb.instance.setSetting('device_nickname', deviceName);
@@ -367,7 +367,7 @@ class _ServerScreenState extends State<ServerScreen> {
                     _kv('服务器名称', _serverName ?? '—'),
                     _kv('地址', 'https://${cfg['host']}:${cfg['port']}'),
                     _kv('设备 ID', (cfg['device_id'] as String? ?? '').length >= 8 ? (cfg['device_id'] as String).substring(0, 8) : '—'),
-                    _kv('设备昵称', _deviceNameCtrl.text),
+                    _kv('故障信息记录人员', _deviceNameCtrl.text),
                     _kv('证书指纹', (cfg['cert_fingerprint'] as String? ?? '').length >= 16 ? (cfg['cert_fingerprint'] as String).substring(0, 16).toUpperCase() : '—'),
                     _kv('主数据版本', 'v$_configVersion'),
                     _kv('上次同步', _lastSync == null ? '从未' : fmtDateTime(parseIso(_lastSync))),
@@ -395,7 +395,7 @@ class _ServerScreenState extends State<ServerScreen> {
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Row(children: [
-                        Expanded(child: TextField(controller: _deviceNameCtrl, decoration: const InputDecoration(labelText: '设备昵称（例如：焊装一班-手机02）'), onChanged: (v) async { await AppDb.instance.setSetting('device_nickname', v.trim()); })),
+                        Expanded(child: TextField(controller: _deviceNameCtrl, decoration: const InputDecoration(labelText: '故障信息记录人员（例如：记录人员 - 张三）'), onChanged: (v) async { await AppDb.instance.setSetting('device_nickname', v.trim()); })),
                       ]),
                     ),
                 ],
@@ -439,7 +439,7 @@ class _ServerScreenState extends State<ServerScreen> {
           const SizedBox(height: 6),
           Text('证书指纹短码：$_pairFingerprintShort（请与 PC 探针面板显示核对）', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          TextField(controller: _deviceNameCtrl, decoration: const InputDecoration(labelText: '设备昵称')),
+          TextField(controller: _deviceNameCtrl, decoration: const InputDecoration(labelText: '故障信息记录人员（例如：记录人员 - 张三）')),
           const SizedBox(height: 8),
           TextField(
             controller: _pairCodeCtrl,
