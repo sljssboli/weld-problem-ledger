@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import 'data/config_repository.dart';
 import 'globals.dart';
-import 'services/card_renderer.dart';
 import 'screens/records_screen.dart';
 import 'screens/server_screen.dart';
 import 'screens/settings_screen.dart';

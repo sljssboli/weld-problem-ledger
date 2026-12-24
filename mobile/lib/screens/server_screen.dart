@@ -43,7 +43,6 @@ class _ServerScreenState extends State<ServerScreen> {
   String? _lastSync;
   String? _serverName;
   int _configVersion = 0;
-  bool _online = false;
   String? _timeSkewNote;
 
   @override
@@ -227,7 +226,6 @@ class _ServerScreenState extends State<ServerScreen> {
         _serverName = target.serverName;
         _configVersion = bootVersion;
         _timeSkewNote = skewNote;
-        _online = true;
         _pairCodeCtrl.clear();
       });
       _snack('配对成功！已缓存线体/工位/班次主数据，可离线记录和手动上传。');
@@ -361,7 +359,6 @@ class _ServerScreenState extends State<ServerScreen> {
                     OutlinedButton.icon(
                       onPressed: () async {
                         try {
-                          final inCache = PreviewConfig.current;
                           final p = await ApiClient.instance.presence();
                           final sk = p['server_time'] as String?;
                           final st = parseIso(sk);
@@ -372,9 +369,6 @@ class _ServerScreenState extends State<ServerScreen> {
                           }
                           if (mounted) setState(() { _timeSkewNote = note.contains('相差') ? note.substring(note.lastIndexOf('；') + 1) : null; });
                           _snack(note);
-                          void _ignore() {}
-                          _ignore();
-                          inCache;
                         } catch (e) {
                           _snack('无法连接服务器：$e');
                         }

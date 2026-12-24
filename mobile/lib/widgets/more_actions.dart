@@ -1,11 +1,9 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../data/db.dart';
-import '../data/preview_bus.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 import '../services/card_renderer.dart';
@@ -13,7 +11,6 @@ import '../services/local_export_service.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import '../services/upload_service.dart';
 
 /// “更多 → 导出本机台账”：筛选范围 → 预计条数/照片数 → 生成 zip → 保存到用户选择位置/分享。
 Future<void> openLocalExport(BuildContext context, {required List<RecordModel> presetRecords, required String presetLabel}) async {

@@ -1,16 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
-import 'package:image/image.dart' as img;
 
 import '../data/db.dart';
 import '../globals.dart';
-import '../data/preview_bus.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 import '../services/photo_service.dart';
@@ -453,7 +450,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             if (_photos.isEmpty)
               const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('至少拍 1 张现场照片才能提交上传或标记完成', style: TextStyle(fontSize: 12, color: Colors.grey)))
             else
-              Wrap(spacing: 8, runSpacing: 8, children: _photos.map((ph) => _PhotoThumb(photo: ph, onRemove: _photos.length > 0 ? () => _removePhoto(ph) : null, onTap: () => _previewPhoto(ph))).toList()),
+              Wrap(spacing: 8, runSpacing: 8, children: _photos.map((ph) => _PhotoThumb(photo: ph, onRemove: _photos.isNotEmpty ? () => _removePhoto(ph) : null, onTap: () => _previewPhoto(ph))).toList()),
             const SizedBox(height: 10),
             Text('同步状态：${widget.initial?.sync.label ?? '本地'}${widget.initial != null ? ' · 服务端版本 v${widget.initial!.serverVersion}' : ''}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
             if (_isNew) const Padding(padding: EdgeInsets.only(top: 4), child: Text('仅上传到服务端后的数据可恢复；未上传数据会随卸载丢失。', style: TextStyle(fontSize: 11, color: Colors.grey))),
@@ -686,7 +683,7 @@ class _CameraCapturePageState extends State<_CameraCapturePage> {
       final file = await _controller!.takePicture();
       final bytes = await File(file.path).readAsBytes();
       try { await File(file.path).delete(); } catch (_) {}
-      if (mounted) Navigator.of(context).pop<Uint8List>(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
+      if (mounted) Navigator.of(context).pop<Uint8List>(bytes);
     } catch (e) {
       setState(() => _taking = false);
     }
@@ -735,7 +732,7 @@ class _PhotoThumb extends StatelessWidget {
             borderRadius: BorderRadius.circular(6),
             child: FittedBox(
               fit: BoxFit.cover,
-              child: Image.file(File(photo.filePath), width: 104, height: 104, errorBuilder: (_, __, ___) => Container(color: Colors.grey.shade300, child: const Icon(Icons.broken_image, color: Colors.grey))),
+              child: Image.file(File(photo.filePath), width: 104, height: 104, errorBuilder: (_, _, _) => Container(color: Colors.grey.shade300, child: const Icon(Icons.broken_image, color: Colors.grey))),
             ),
           ),
           Positioned(

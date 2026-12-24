@@ -100,7 +100,6 @@ class UploadService {
   }
 
   Future<UploadItemResult> _uploadOne(Map<String, dynamic> row, RecordModel rec) async {
-    final now = _now();
     try {
       await AppDb.instance.updateRecord(rec.id, {'sync_status': 'uploading', 'last_error': null});
       final photoRows = await AppDb.instance.listPhotos(rec.id);

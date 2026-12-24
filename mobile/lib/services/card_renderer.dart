@@ -115,7 +115,6 @@ class _CardWidget extends StatefulWidget {
 
 class _CardWidgetState extends State<_CardWidget> {
   final Map<String, Uint8List?> _photoBytes = {};
-  bool _loaded = false;
 
   @override
   void initState() {
@@ -135,7 +134,7 @@ class _CardWidgetState extends State<_CardWidget> {
       }
     }
     if (mounted) {
-      setState(() => _loaded = true);
+      setState(() {});
       widget.onReady();
     } else {
       widget.onReady();
