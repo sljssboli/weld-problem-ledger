@@ -66,7 +66,7 @@ export const api = {
   post: <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>('POST', path, body, { headers }),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   del: <T>(path: string, body?: unknown) => request<T>('DELETE', path, body),
-  raw: (path: string, method: string, body?: unknown) => request<Response>(path, method, body, { raw: true })
+  raw: (path: string, method: string, body?: unknown) => request<Response>(method, path, body, { raw: true })
 };
 
 export function buildQuery(filter: Record<string, unknown>): string {
