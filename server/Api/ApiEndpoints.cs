@@ -75,13 +75,13 @@ public static class ApiEndpoints
                 server_time = TimeUtil.ServerLocalIso(DateTimeOffset.UtcNow),
                 server_id = settings.ServerId,
                 server_name = settings.ServerName,
-                lines = master.GetLines().Select(l => new { l.Id, l.Code, l.Name }),
-                stations = master.GetStations().Select(s => new { s.Id, s.LineId, s.Code, s.Name }),
-                shifts = master.GetShifts().Select(s => new { s.Id, s.Code, s.Name }),
+                lines = master.GetLines().Select(l => new { id = l.Id, code = l.Code, name = l.Name }),
+                stations = master.GetStations().Select(s => new { id = s.Id, line_id = s.LineId, code = s.Code, name = s.Name }),
+                shifts = master.GetShifts().Select(s => new { id = s.Id, code = s.Code, name = s.Name }),
                 shift_rule_sets = master.GetShiftRuleSets().Select(rs => new
                 {
-                    rs.Id, rs.Name, rs.EffectiveFrom, rs.EffectiveTo,
-                    segments = rs.Segments.Select(g => new { g.ShiftId, g.StartMinute, g.EndMinute, g.Wraps })
+                    id = rs.Id, name = rs.Name, effective_from = rs.EffectiveFrom, effective_to = rs.EffectiveTo,
+                    segments = rs.Segments.Select(g => new { shift_id = g.ShiftId, start_minute = g.StartMinute, end_minute = g.EndMinute, wraps = g.Wraps })
                 }),
                 limits = new
                 {

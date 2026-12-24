@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../models/util.dart';
+
 /// 本地 SQLite：记录、照片元数据、主数据缓存、服务器配置。
 class AppDb {
   AppDb._();
@@ -190,13 +192,14 @@ class AppDb {
 
   Future<void> setMasterCache(Map<String, dynamic> bootstrap) async {
     final d = await db;
+    final normalized = normalizeMasterData(bootstrap);
     final now = DateTime.now().toIso8601String();
     await d.transaction((txn) async {
       for (final key in ['lines', 'stations', 'shifts', 'shift_rule_sets', 'limits', 'config_version', 'server_time']) {
-        if (bootstrap.containsKey(key)) {
+        if (normalized.containsKey(key)) {
           await txn.insert(
             'master_cache',
-            {'key': key, 'value': jsonEncode(bootstrap[key]), 'updated_at': now},
+            {'key': key, 'value': jsonEncode(normalized[key]), 'updated_at': now},
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
@@ -216,7 +219,7 @@ class AppDb {
         map[r['key'] as String] = null;
       }
     }
-    return map;
+    return normalizeMasterData(map);
   }
 
   Future<void> clearMasterCache() async {

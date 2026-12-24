@@ -52,23 +52,32 @@ String uuidV4() {
 String jsonPretty(Object? o) => const JsonEncoder.withIndent('  ').convert(o);
 
 /// 按缓存主数据规则预览班次/业务日期（最终以服务端为准）。
+/// 对字段缺失/类型异常保持容错，避免主数据不完整时导致页面构建抛异常。
 String previewShiftLabel(DateTime occurredStart, List<Map<String, dynamic>> ruleSets, Map<String, String> shiftNames) {
   final local = occurredStart.toLocal();
   final dateStr = fmtDate(local);
   final minute = local.hour * 60 + local.minute;
+  String str(dynamic v) => v is String ? v : '';
+  int? toInt(dynamic v) => v is int ? v : (v is num ? v.toInt() : (v is String ? int.tryParse(v) : null));
   Map<String, dynamic>? matched;
+  String matchedFrom = '';
   for (final rs in ruleSets) {
-    final from = rs['effective_from'] as String? ?? '';
-    final to = rs['effective_to'] as String?;
+    final from = str(rs['effective_from'] ?? rs['effectiveFrom']);
+    final to = str(rs['effective_to'] ?? rs['effectiveTo']);
     if (from.compareTo(dateStr) > 0) continue;
-    if (to != null && to.isNotEmpty && dateStr.compareTo(to) > 0) continue;
-    if (matched == null || from.compareTo(matched['effective_from'] as String? ?? '') > 0) matched = rs;
+    if (to.isNotEmpty && dateStr.compareTo(to) > 0) continue;
+    if (matched == null || from.compareTo(matchedFrom) > 0) {
+      matched = rs;
+      matchedFrom = from;
+    }
   }
   if (matched == null) return '未归类';
   var businessDate = dateStr;
   for (final seg in (matched['segments'] as List? ?? const [])) {
-    final start = seg['start_minute'] as int;
-    final end = seg['end_minute'] as int;
+    if (seg is! Map) continue;
+    final start = toInt(seg['start_minute'] ?? seg['startMinute']);
+    final end = toInt(seg['end_minute'] ?? seg['endMinute']);
+    if (start == null || end == null) continue;
     bool covered;
     if (start < end) {
       covered = minute >= start && minute < end;
@@ -82,8 +91,47 @@ String previewShiftLabel(DateTime occurredStart, List<Map<String, dynamic>> rule
       final prev = local.subtract(const Duration(days: 1));
       businessDate = fmtDate(prev);
     }
-    final name = shiftNames[seg['shift_id'] as String] ?? (seg['shift_id'] as String);
+    final shiftId = str(seg['shift_id'] ?? seg['shiftId']);
+    if (shiftId.isEmpty) return '未归类';
+    final name = shiftNames[shiftId] ?? shiftId;
     return '$businessDate $name（手机预览，以服务端为准）';
   }
   return '未归类';
+}
+
+/// 把服务端主数据统一成 snake_case 结构（兼容旧的 camelCase 缓存数据）。
+Map<String, dynamic> normalizeMasterData(Map<String, dynamic> raw) {
+  final map = Map<String, dynamic>.from(raw);
+  List<dynamic>? listOf(dynamic v) => v is List ? v : null;
+  final stations = listOf(map['stations']);
+  if (stations != null) {
+    map['stations'] = stations.map((e) {
+      if (e is! Map) return e;
+      final m = Map<String, dynamic>.from(e);
+      m['line_id'] ??= m['lineId'];
+      return m;
+    }).toList();
+  }
+  final ruleSets = listOf(map['shift_rule_sets']);
+  if (ruleSets != null) {
+    map['shift_rule_sets'] = ruleSets.map((e) {
+      if (e is! Map) return e;
+      final m = Map<String, dynamic>.from(e);
+      m['effective_from'] ??= m['effectiveFrom'];
+      m['effective_to'] ??= m['effectiveTo'];
+      final segs = listOf(m['segments']);
+      if (segs != null) {
+        m['segments'] = segs.map((s) {
+          if (s is! Map) return s;
+          final sm = Map<String, dynamic>.from(s);
+          sm['shift_id'] ??= sm['shiftId'];
+          sm['start_minute'] ??= sm['startMinute'];
+          sm['end_minute'] ??= sm['endMinute'];
+          return sm;
+        }).toList();
+      }
+      return m;
+    }).toList();
+  }
+  return map;
 }

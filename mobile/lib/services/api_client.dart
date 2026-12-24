@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/config_repository.dart';
 import '../models/models.dart';
+import '../models/util.dart';
 
 class ApiException implements Exception {
   final int? statusCode;
@@ -167,7 +168,7 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> bootstrap() => _getJson('/api/v1/bootstrap');
+  Future<Map<String, dynamic>> bootstrap() async => normalizeMasterData(await _getJson('/api/v1/bootstrap'));
 
   Future<Map<String, dynamic>> getServerRecord(String id) => _getJson('/api/v1/records/$id');
 

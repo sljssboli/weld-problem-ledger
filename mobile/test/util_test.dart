@@ -33,4 +33,48 @@ void main() {
     final justBeforeDay = previewShiftLabel(DateTime(2026, 12, 24, 7, 59), rules, names);
     expect(justBeforeDay, contains('2026-12-23 夜班'));
   });
+
+  test('normalizeMasterData maps camelCase server payload to snake_case', () {
+    final raw = <String, dynamic>{
+      'stations': [
+        {'id': 'st-1', 'lineId': 'line-1', 'name': '工位1'},
+      ],
+      'shift_rule_sets': [
+        {
+          'id': 'rs-1',
+          'effectiveFrom': '2020-01-01',
+          'effectiveTo': null,
+          'segments': [
+            {'shiftId': 'day', 'startMinute': 480, 'endMinute': 1200},
+          ],
+        },
+      ],
+    };
+    final out = normalizeMasterData(raw);
+    expect((out['stations'] as List).first['line_id'], 'line-1');
+    final rs = (out['shift_rule_sets'] as List).first as Map<String, dynamic>;
+    expect(rs['effective_from'], '2020-01-01');
+    final seg = (rs['segments'] as List).first as Map<String, dynamic>;
+    expect(seg['shift_id'], 'day');
+    expect(seg['start_minute'], 480);
+    expect(seg['end_minute'], 1200);
+
+    final label = previewShiftLabel(DateTime(2026, 12, 24, 9, 15), [rs], {'day': '白班'});
+    expect(label, contains('2026-12-24 白班'));
+  });
+
+  test('previewShiftLabel tolerates malformed segments instead of throwing', () {
+    final rules = [
+      {
+        'effective_from': '2020-01-01',
+        'segments': [
+          {'shift_id': 'day'},
+          {'shift_id': 'day', 'start_minute': 480},
+          null,
+        ],
+      }
+    ];
+    expect(() => previewShiftLabel(DateTime(2026, 12, 24, 9, 15), rules.cast<Map<String, dynamic>>(), {'day': '白班'}), returnsNormally);
+    expect(previewShiftLabel(DateTime(2026, 12, 24, 9, 15), rules.cast<Map<String, dynamic>>(), {'day': '白班'}), '未归类');
+  });
 }
