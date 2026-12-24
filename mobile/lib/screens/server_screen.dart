@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../data/config_repository.dart';
 import '../data/db.dart';
 import '../data/preview_bus.dart';
 import '../models/models.dart';
@@ -11,7 +12,7 @@ import '../services/network_info.dart';
 import '../services/scan_service.dart';
 import '../services/upload_service.dart';
 
-const String appVersion = '1.0.0';
+const String appVersion = '1.0.1';
 
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});
@@ -39,6 +40,8 @@ class _ServerScreenState extends State<ServerScreen> {
   String? _pairFingerprintShort;
   bool _pairing = false;
   String? _pairError;
+  bool _pairSucceeded = false;
+  ServerConfig? _pendingConfig;
   int _pendingCount = 0;
   String? _lastSync;
   String? _serverName;
@@ -69,6 +72,7 @@ class _ServerScreenState extends State<ServerScreen> {
 
   Future<void> _init() async {
     await PreviewBus.reload();
+    await ConfigRepository.instance.reload();
     final cfg = await AppDb.instance.getSetting('server_config');
     if (cfg != null) {
       try {
@@ -201,16 +205,28 @@ class _ServerScreenState extends State<ServerScreen> {
         configVersion: 0,
         pairedAt: DateTime.now().toIso8601String(),
       );
-      await AppDb.instance.setSetting('server_config', jsonEncode(cfg.toMap()));
+      // 关键：同步更新内存中的 ConfigRepository（ApiClient 读取它获取 host/证书/令牌），
+      // 否则后续 bootstrap 会误判“尚未配对服务器”。
+      await ConfigRepository.instance.saveConfig(cfg, token: pairResp['device_token'] as String?);
       await PreviewConfig.reload();
       await PreviewBus.reload();
-      // 拉取 bootstrap 主数据
+      await _finishBootstrap(cfg);
+    } catch (e) {
+      if (mounted) setState(() { _pairing = false; _pairError = e is ApiException ? e.message : '配对失败：$e'; });
+    }
+  }
+
+  /// 配对成功后拉取主数据；失败时保留已配对状态并可重试，不需要重新输入配对码。
+  Future<void> _finishBootstrap(ServerConfig cfg) async {
+    setState(() { _pairing = true; _pairError = null; });
+    try {
       final boot = await ApiClient.instance.bootstrap();
       await AppDb.instance.setMasterCache(boot);
       await PreviewBus.reload();
       final bootVersion = boot['config_version'] as int? ?? 0;
       cfg.configVersion = bootVersion;
-      await AppDb.instance.setSetting('server_config', jsonEncode(cfg.toMap()));
+      await ConfigRepository.instance.saveConfig(cfg);
+      await PreviewConfig.reload();
       // 时间偏差提示（> 2 分钟）
       final serverTimeStr = boot['server_time'] as String?;
       final serverTime = parseIso(serverTimeStr);
@@ -222,17 +238,26 @@ class _ServerScreenState extends State<ServerScreen> {
       if (!mounted) return;
       setState(() {
         _pairing = false;
+        _pairSucceeded = false;
+        _pendingConfig = null;
         _pairTarget = null;
-        _serverName = target.serverName;
+        _serverName = cfg.serverName;
         _configVersion = bootVersion;
         _timeSkewNote = skewNote;
         _pairCodeCtrl.clear();
+        _pairError = null;
       });
       _snack('配对成功！已缓存线体/工位/班次主数据，可离线记录和手动上传。');
-      await PreviewConfig.reload();
       await _refreshPending();
     } catch (e) {
-      if (mounted) setState(() { _pairing = false; _pairError = e is ApiException ? e.message : '配对失败：$e'; });
+      if (mounted) {
+        setState(() {
+          _pairing = false;
+          _pairSucceeded = true;
+          _pendingConfig = cfg;
+          _pairError = '配对成功，但拉取主数据失败：${e is ApiException ? e.message : e}';
+        });
+      }
     }
   }
 
@@ -437,9 +462,11 @@ class _ServerScreenState extends State<ServerScreen> {
           ),
           if (_pairError != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_pairError!, style: const TextStyle(color: Colors.red, fontSize: 13))),
           Row(children: [
-            OutlinedButton(onPressed: _pairing ? null : () => setState(() => _pairTarget = null), child: const Text('取消')),
+            OutlinedButton(onPressed: _pairing ? null : () => setState(() { _pairTarget = null; _pairSucceeded = false; _pendingConfig = null; _pairError = null; }), child: Text(_pairSucceeded ? '关闭' : '取消')),
             const SizedBox(width: 8),
-            Expanded(child: FilledButton(onPressed: _pairing ? null : _doPair, child: Text(_pairing ? '配对中…' : '配对并缓存主数据'))),
+            Expanded(child: _pairSucceeded
+                ? FilledButton(onPressed: _pairing ? null : () => _finishBootstrap(_pendingConfig!), child: Text(_pairing ? '拉取中…' : '重试拉取主数据'))
+                : FilledButton(onPressed: _pairing ? null : _doPair, child: Text(_pairing ? '配对中…' : '配对并缓存主数据'))),
           ]),
         ],
       ),

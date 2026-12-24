@@ -30,6 +30,12 @@ class ConfigRepository {
     return _cfg;
   }
 
+  /// 强制从数据库重新读取配置（忽略内存缓存）。
+  Future<ServerConfig> reload() async {
+    _loaded = false;
+    return load();
+  }
+
   Future<void> saveConfig(ServerConfig cfg, {String? token}) async {
     _cfg = cfg;
     if (token != null) _token = token;
