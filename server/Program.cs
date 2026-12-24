@@ -14,7 +14,6 @@ public class Program
     public static async Task<int> Main(string[] args)
     {
         var dataDir = ResolveDataDir(args);
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
 
         AppPaths paths;
         try
@@ -26,6 +25,10 @@ public class Program
             Console.Error.WriteLine($"无法初始化数据目录 {dataDir}：{ex.Message}");
             return 2;
         }
+
+        // WinExe 没有控制台窗口：把标准输出/错误重定向到数据目录 logs\server.log
+        TryRedirectConsole(paths.DataDir);
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { /* 无控制台时忽略 */ }
 
         // 单实例互斥
         var mutexName = "Global\\ProblemLedger_" + Db.Sha256Hex(Path.GetFullPath(dataDir))[..16];
@@ -83,9 +86,14 @@ public class Program
         if (!settings.AdminPasswordSet)
             Console.WriteLine("首次运行：请在本机工作台页面设置管理员密码。");
         else
-            Console.WriteLine("按 Ctrl+C 退出服务（会等待正在处理的请求完成）。");
+            Console.WriteLine("服务已在后台运行；可通过系统托盘图标打开工作台或退出服务。");
 
-        if (!args.Contains("--no-open"))
+        var useTray = !args.Contains("--no-tray", StringComparer.OrdinalIgnoreCase);
+        // 启动后收敛到托盘：仅首次运行（尚未设置管理员密码）自动打开浏览器完成初始化；
+        // 已初始化后不再弹浏览器，双击托盘图标或右键菜单可打开工作台。可用 --open 强制打开、--no-open 禁止打开。
+        var shouldOpenBrowser = !args.Contains("--no-open", StringComparer.OrdinalIgnoreCase)
+            && (!settings.AdminPasswordSet || args.Contains("--open", StringComparer.OrdinalIgnoreCase));
+        if (shouldOpenBrowser)
         {
             try { OpenBrowser(localUrl); } catch { /* ignore */ }
         }
@@ -108,21 +116,76 @@ public class Program
         });
 
         var exit = new TaskCompletionSource<int>();
-        Console.CancelKeyPress += async (_, e) =>
+        try
         {
-            e.Cancel = true;
-            Console.WriteLine("正在停止服务...");
-            cleanupCts.Cancel();
-            await host.StopAsync();
-            exit.TrySetResult(0);
-        };
+            Console.CancelKeyPress += async (_, e) =>
+            {
+                e.Cancel = true;
+                Console.WriteLine("正在停止服务...");
+                cleanupCts.Cancel();
+                await host.StopAsync();
+                exit.TrySetResult(0);
+            };
+        }
+        catch { /* 无控制台时忽略 */ }
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             try { cleanupCts.Cancel(); host.StopAsync().GetAwaiter().GetResult(); } catch { /* ignore */ }
         };
 
+        TrayApp? tray = null;
+        if (useTray)
+        {
+            async Task ShutdownAsync()
+            {
+                try
+                {
+                    Console.WriteLine("正在从托盘退出服务...");
+                    cleanupCts.Cancel();
+                    await host.StopAsync();
+                }
+                catch { /* ignore */ }
+                exit.TrySetResult(0);
+            }
+
+            var tooltip = $"焊装台账 {localUrl.Replace("http://", "")}";
+            tray = new TrayApp(tooltip, localUrl, paths.DataDir, OpenBrowser, ShutdownAsync);
+            if (!tray.Start())
+            {
+                Console.WriteLine("系统托盘初始化失败，服务继续在后台运行（可用 --no-tray 以无托盘方式启动）。");
+                tray.Dispose();
+                tray = null;
+            }
+        }
+
         await exit.Task;
+        tray?.Dispose();
+        _logWriter?.Flush();
         return 0;
+    }
+
+    private static StreamWriter? _logWriter;
+
+    private static void TryRedirectConsole(string dataDir)
+    {
+        try
+        {
+            var logDir = Path.Combine(dataDir, "logs");
+            Directory.CreateDirectory(logDir);
+            var logPath = Path.Combine(logDir, "server.log");
+            try
+            {
+                var fi = new FileInfo(logPath);
+                if (fi.Exists && fi.Length > 5 * 1024 * 1024)
+                    File.Move(logPath, Path.Combine(logDir, "server.old.log"), overwrite: true);
+            }
+            catch { /* ignore */ }
+            var fs = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            _logWriter = new StreamWriter(fs, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+            Console.SetOut(_logWriter);
+            Console.SetError(_logWriter);
+        }
+        catch { /* ignore */ }
     }
 
     private static string ResolveDataDir(string[] args)

@@ -12,7 +12,7 @@ import '../services/network_info.dart';
 import '../services/scan_service.dart';
 import '../services/upload_service.dart';
 
-const String appVersion = '1.0.8';
+const String appVersion = '1.0.9';
 
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});

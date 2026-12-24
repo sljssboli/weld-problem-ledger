@@ -37,8 +37,9 @@ powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 # 产物：publish\ProblemLedger.exe（自包含 win-x64 单文件）
 ```
 
-运行时数据在 exe 同目录 `data/`（数据库 `ledger.db`、`photos/`、`certs/`、`backups/`、`logs/`）。
-可用 `--data-dir <目录>` 或环境变量 `PROBLEMLEDGER_DATA_DIR` 指定数据目录；`--no-open` 不自动打开浏览器。
+运行时数据在 exe 同目录 `data/`（数据库 `ledger.db`、`photos/`、`certs/`、`backups/`、`logs/`），服务日志写入 `data/logs/server.log`。
+启动后不显示命令行窗口，收敛为 Windows 系统托盘图标：双击托盘图标或右键“打开本机工作台”打开工作台；右键“退出服务（关闭进程）”停止服务端（首次运行尚未设置管理员密码时会自动打开浏览器）。
+可用 `--data-dir <目录>` 或环境变量 `PROBLEMLEDGER_DATA_DIR` 指定数据目录；`--no-open` 不自动打开浏览器；`--open` 强制启动时打开浏览器；`--no-tray` 不创建托盘图标（调试/无桌面环境用）。
 
 ## 测试
 
