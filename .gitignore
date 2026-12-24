@@ -22,8 +22,10 @@ mobile/android/app/release/
 *.suo
 .vs/
 
-# 运行时数据（绝不可提交）
-**/data/
+# 运行时数据（绝不可提交；不要用 **/data/，那会误伤 mobile/lib/data 源码目录）
+/data/
+/server/data/
+/publish/data/
 *.db
 *.db-wal
 *.db-shm
