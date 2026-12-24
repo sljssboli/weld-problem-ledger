@@ -304,7 +304,7 @@ class _RecordCard extends StatelessWidget {
                     ),
                   Expanded(
                     child: Text(
-                      '${record.lineId.isEmpty ? '未选线体' : record.lineId} · ${record.stationId.isEmpty ? '未选工位' : record.stationId}',
+                      _lineStationLabel(record),
                       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -326,6 +326,14 @@ class _RecordCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
+              if (record.ownershipId.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    '问题归属：${PreviewBus.cache?.ownershipName(record.ownershipId) ?? record.ownershipId}',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                  ),
+                ),
               Row(
                 children: [
                   const Icon(Icons.schedule, size: 14, color: Colors.grey),
@@ -353,8 +361,15 @@ class _RecordCard extends StatelessWidget {
     );
   }
 
+  String _lineStationLabel(RecordModel r) {
+    final cache = PreviewBus.cache;
+    final line = r.lineId.isEmpty ? '未选线体' : (cache?.lineName(r.lineId) ?? r.lineId);
+    final station = r.stationId.isEmpty ? '未选工位' : (cache?.stationName(r.stationId) ?? r.stationId);
+    return '$line · $station';
+  }
+
   String? _latestShiftText(RecordModel r) {
-    if (r.businessDate != null && r.shiftName != null) return '归属：${r.businessDate} ${r.shiftName}（服务端）';
+    if (r.businessDate != null && r.shiftName != null) return '业务日期/班次：${r.businessDate} ${r.shiftName}（服务端）';
     if (r.sync == SyncStatus.conflict) return null;
     final c = PreviewBus.cache;
     if (c == null) return null;

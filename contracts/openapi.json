@@ -19,12 +19,12 @@
     "/api/v1/probe": { "get": { "summary": "探针：确认是否为本系统服务端，仅返回服务元信息，不返回业务数据" } },
     "/api/v1/pair": { "post": { "summary": "用 6 位配对码换取设备令牌（一次性、5 分钟有效、限制尝试次数）" } },
     "/api/v1/presence": { "post": { "summary": "手动检查后刷新设备最近通信时间，返回服务器时间与 config_version", "security": [{ "deviceToken": [] }] }, "get": { "summary": "兼容旧版客户端的手动状态检查（等价于 POST）", "security": [{ "deviceToken": [] }] } },
-    "/api/v1/bootstrap": { "get": { "summary": "拉取线体/工位/班次/班次规则/限制/配置版本", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/bootstrap": { "get": { "summary": "拉取线体/工位/班次/问题归属选项/班次规则/限制/配置版本（统一 snake_case）", "security": [{ "deviceToken": [] }] } },
     "/api/v1/photos/{sha256}": {
       "put": { "summary": "上传照片（二进制正文；校验 SHA-256、大小、MIME 与图片解码；内容寻址幂等）", "security": [{ "deviceToken": [] }] },
       "get": { "summary": "下载服务端照片（摘要查看）", "security": [{ "deviceToken": [] }] }
     },
-    "/api/v1/records": { "post": { "summary": "新建或更新记录（expected_version=0 为新建；支持 Idempotency-Key；版本不一致返回 409 VERSION_CONFLICT；返回服务端计算的 business_date/shift）", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/records": { "post": { "summary": "新建或更新记录（expected_version=0 为新建；支持 Idempotency-Key；字段仅 problem/occurred_start 必填，ownership_id 等选填；时间不按当前时间校验；版本不一致返回 409 VERSION_CONFLICT；返回服务端计算的 business_date/shift）", "security": [{ "deviceToken": [] }] } },
     "/api/v1/records/{id}": {
       "get": { "summary": "冲突时获取服务端摘要（仅本设备创建的记录）", "security": [{ "deviceToken": [] }] },
       "delete": { "summary": "手机端软删除已同步记录（仅本设备创建，带 expected_version 与原因，写审计）", "security": [{ "deviceToken": [] }] }
@@ -52,8 +52,8 @@
       "get": { "summary": "查看照片（thumb=true 返回缩略图）" }
     },
     "/api/admin/master-data": {
-      "get": { "summary": "线体/工位/班次/班次规则与配置版本" },
-      "put": { "summary": "保存主数据（校验班次规则覆盖 24 小时、无重叠；递增 config_version；写审计）" }
+      "get": { "summary": "线体/工位/班次/问题归属选项/班次规则与配置版本" },
+      "put": { "summary": "保存主数据（字段名 snake_case；校验班次规则覆盖 24 小时、无重叠；递增 config_version；写审计）" }
     },
     "/api/admin/pairing-codes": { "post": { "summary": "生成 6 位一次性配对码（5 分钟）" } },
     "/api/admin/devices": { "get": { "summary": "已配对设备列表（近期通信/已离线/已撤销）" } },

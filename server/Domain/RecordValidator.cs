@@ -13,9 +13,12 @@ public static class RecordValidator
     public const int MaxProblemLength = 4000;
     public const int MaxAnalysisLength = 4000;
     public const int MaxResolutionLength = 4000;
-    public static readonly TimeSpan ClockSkewTolerance = TimeSpan.FromMinutes(2);
 
-    public static ValidationOutcome Validate(RecordInput input, DateTimeOffset serverNow, int photoCount, int minHistoricalDays = 90)
+    /// <summary>
+    /// 校验规则：仅“问题描述”和“发生开始时间”必填；结束时间/线体/工位/分析/处理过程/照片均为选填；
+    /// 时间不校验当前时间（允许任意修改）；结束时间填写时不得早于开始时间。
+    /// </summary>
+    public static ValidationOutcome Validate(RecordInput input, int photoCount)
     {
         var result = new ValidationOutcome();
 
@@ -61,10 +64,5 @@ public static class RecordValidator
             result.FieldErrors["photos"] = $"每条记录最多 {MaxPhotos} 张照片。";
 
         return result;
-    }
-
-    public static bool IsClockSkew(string? occurredStart, DateTimeOffset serverNow)
-    {
-        return TimeUtil.TryParseIso(occurredStart, out var parsed) && parsed > serverNow + ClockSkewTolerance;
     }
 }

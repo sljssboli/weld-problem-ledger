@@ -75,7 +75,7 @@ public class Program
 
         var localUrl = $"http://127.0.0.1:{host.ActualLocalPort}";
         Console.WriteLine("========================================================");
-        Console.WriteLine(" 焊装现场问题台账服务端  v1.0.0");
+        Console.WriteLine($" 焊装现场问题台账服务端  v{AppInfo.Version}");
         Console.WriteLine($" 服务名称: {settings.ServerName}");
         Console.WriteLine($" 局域网地址: https://{string.Join(" / ", NetworkUtil.GetLanIPv4Addresses().Select(i => i.ToString()))}:{host.ActualLanPort}");
         Console.WriteLine($" 本机工作台: {localUrl}");

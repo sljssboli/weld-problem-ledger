@@ -194,11 +194,12 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   // ---------- 校验与保存 ----------
 
-  /// 仅“问题描述”和“发生开始时间”必填；其余字段均为可选。时间不校验当前时间，可任意修改。
+  /// 必填：问题描述、发生开始时间、问题归属（主数据已配置选项时）；其余字段选填。
+  /// 开始/结束时间不校验当前时间，可任意修改；结束时间填写时不得早于开始时间。
   Map<String, String> _validate() {
     final errs = <String, String>{};
     if (_problemCtrl.text.trim().isEmpty) errs['problem'] = '请填写问题描述';
-    if (_ownershipId.isEmpty) errs['ownership_id'] = '请选择问题归属';
+    if (_ownershipOptions.isNotEmpty && _ownershipId.isEmpty) errs['ownership_id'] = '请选择问题归属';
     if (_occurredEnd != null && _occurredEnd!.isBefore(_occurredStart)) errs['occurred_end'] = '结束时间不得早于开始时间';
     return errs;
   }
@@ -220,10 +221,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
       int serverVersion = (existing?['server_version'] as int?) ?? 0;
       String syncStatus;
       if (submitUpload) {
-        final canUpload = (existing?['sync_status'] as String?) == 'synced';
-        syncStatus = canUpload ? 'synced' : 'pending'; // 提交上传即进入待上传队列
-        // 已同步记录修改后再次进入待上传
-        if (canUpload) syncStatus = 'pending';
+        syncStatus = 'pending'; // 提交上传：无论新建、已同步修改还是上传失败重试，都进入待上传队列
         if (_status == RecordStatus.draft) _status = RecordStatus.open;
       } else {
         syncStatus = existing != null ? (existing['sync_status'] as String? ?? 'local') : 'local';
@@ -308,14 +306,14 @@ class _RecordFormPageState extends State<RecordFormPage> {
       appBar: AppBar(
         title: Text(_isNew ? '新增记录' : '编辑记录'),
         actions: [
-          if (!_isNew && (_photoCount(_serverSummaryJson) >= 0))
+          if (!_isNew)
             PopupMenuButton<String>(
               onSelected: (v) async {
                 if (v == 'delete') await _deleteLocal();
                 if (v == 'conflict') await _showConflict();
               },
               itemBuilder: (_) => [
-                if (_serverSummaryJson != null || _status.name == 'conflict') const PopupMenuItem(value: 'conflict', child: Text('查看差异 / 处理冲突')),
+                if (_serverSummaryJson != null) const PopupMenuItem(value: 'conflict', child: Text('查看差异 / 处理冲突')),
                 const PopupMenuItem(value: 'delete', child: Text('删除本地记录')),
               ],
             ),
@@ -410,7 +408,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
                 if (_occurredEnd != null) TextButton(onPressed: () => setState(() => _occurredEnd = null), child: const Text('清空')),
               ],
             ),
-            _dateTimeTile(_occurredEnd, (dt) => setState(() => _occurredEnd = dt), allowEmpty: true, placeholder: '未结束（进行中）'),
+            _dateTimeTile(_occurredEnd, (dt) => setState(() => _occurredEnd = dt), placeholder: '未结束（进行中）'),
             if (_fieldErrors['occurred_end'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['occurred_end']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
             // 班次预览（缓存规则，以服务端为准）
@@ -483,17 +481,15 @@ class _RecordFormPageState extends State<RecordFormPage> {
     );
   }
 
-  int _photoCount(String? summaryJson) => summaryJson == null ? 0 : 0;
-
   String _missingText() {
     final missing = <String>[];
     if (_problemCtrl.text.trim().isEmpty) missing.add('问题');
-    if (_ownershipId.isEmpty) missing.add('问题归属');
+    if (_ownershipOptions.isNotEmpty && _ownershipId.isEmpty) missing.add('问题归属');
     if (missing.isEmpty) return '';
     return '还缺：${missing.join('、')}';
   }
 
-  Widget _dateTimeTile(DateTime? value, void Function(DateTime) onChanged, {bool allowEmpty = false, String? placeholder}) {
+  Widget _dateTimeTile(DateTime? value, void Function(DateTime) onChanged, {String? placeholder}) {
     return InkWell(
       onTap: () async {
         final base = value ?? DateTime.now();

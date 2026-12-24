@@ -62,7 +62,7 @@ public class MasterDataService
         return conn.Query<(string Id, string Name)>("SELECT id,name FROM shifts").ToDictionary(x => x.Id, x => x.Name);
     }
 
-    /// <summary>保存主数据（线体/工位/班次/班次规则）并递增配置版本。</summary>
+    /// <summary>保存主数据（线体/工位/班次/问题归属/班次规则）并递增配置版本。</summary>
     public object SaveMasterData(MasterDataInput input, string actorId)
     {
         return _db.WithTransaction((conn, tx) =>

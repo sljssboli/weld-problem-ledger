@@ -33,7 +33,7 @@ public class DeviceService
         if (string.IsNullOrWhiteSpace(req.PairingCode) || req.PairingCode.Length != 6 || !req.PairingCode.All(char.IsDigit))
             throw new ApiException(400, ErrorCodes.PairCodeInvalid, "配对码格式不正确。");
         if (string.IsNullOrWhiteSpace(req.DeviceName))
-            throw ApiException.BadRequest("设备昵称不能为空。");
+            throw ApiException.BadRequest("故障信息记录人员不能为空。");
 
         using var conn = _db.Open();
         var now = DateTimeOffset.UtcNow;

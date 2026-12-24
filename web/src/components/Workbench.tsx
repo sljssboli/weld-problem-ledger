@@ -228,6 +228,11 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     if (!selected) return;
     const base = allRows.find((x) => x.id === selected.id) ?? selected;
     const eff: RecordRow = { ...base, ...(dirty[selected.id] ?? {}) };
+    const ownershipOptions = (master?.ownership_options ?? []).filter((o) => o.active);
+    if (ownershipOptions.length > 0 && !eff.ownershipId) {
+      toast.push('请选择问题归属后再保存', 'error');
+      return;
+    }
     try {
       const body = toRecordBody(eff, { conflictResolved: opts?.conflictResolved, adminReason: opts?.conflictResolved ? '冲突解决：保留 PC 版本' : 'PC 端人工修改' });
       const updated = await api.put<RecordRow>(`/api/admin/records/${selected.id}`, body);
@@ -260,7 +265,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
         showToastError(e);
       }
     }
-  }, [selected, allRows, dirty, toast, showToastError, loadProbe]);
+  }, [selected, allRows, dirty, toast, showToastError, loadProbe, master]);
 
   const hasDirtySelected = selected ? !!dirty[selected.id] || Object.keys(dirty).length > 0 : Object.keys(dirty).length > 0;
 
@@ -971,8 +976,8 @@ function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }:
       <span>线体：${esc(master?.lines.find((l) => l.id === filter.line_id)?.name ?? '全部')}</span>
       <span>生成时间：${new Date().toLocaleString('zh-CN')}</span></div>
       <h2>概览</h2><table><tr><th>记录总数</th><th>已完成</th><th>进行中</th></tr><tr><td>${rows.length}</td><td>${summary.closed}</td><td>${summary.open}</td></tr></table>
-      <h2>问题明细</h2><table><tr><th>业务日期</th><th>班次</th><th>线体</th><th>工位</th><th>发生开始</th><th>发生结束</th><th>状态</th><th>问题</th><th>简单分析</th><th>处理与解决</th><th>记录人</th></tr>
-      ${rows.map((r) => `<tr><td>${esc(r.businessDate ?? '')}</td><td>${esc(r.shiftName ?? '')}</td><td>${esc(r.lineNameSnapshot ?? r.lineId)}</td><td>${esc(r.stationNameSnapshot ?? r.stationId)}</td><td>${esc(fmtLocal(r.occurredStart))}</td><td>${esc(fmtLocal(r.occurredEnd))}</td><td>${r.status === 'closed' ? '已完成' : '进行中'}</td><td>${esc(r.problem)}</td><td>${esc(r.analysis)}</td><td>${esc(r.resolution)}</td><td>${esc(r.operatorLabel ?? '')}</td></tr>`).join('')}
+      <h2>问题明细</h2>      <table><tr><th>业务日期</th><th>班次</th><th>线体</th><th>工位</th><th>问题归属</th><th>发生开始</th><th>发生结束</th><th>状态</th><th>问题</th><th>简单分析</th><th>处理与解决</th><th>记录人</th></tr>
+      ${rows.map((r) => `<tr><td>${esc(r.businessDate ?? '')}</td><td>${esc(r.shiftName ?? '')}</td><td>${esc(r.lineNameSnapshot ?? r.lineId)}</td><td>${esc(r.stationNameSnapshot ?? r.stationId)}</td><td>${esc(r.ownershipName ?? '')}</td><td>${esc(fmtLocal(r.occurredStart))}</td><td>${esc(fmtLocal(r.occurredEnd))}</td><td>${r.status === 'closed' ? '已完成' : '进行中'}</td><td>${esc(r.problem)}</td><td>${esc(r.analysis)}</td><td>${esc(r.resolution)}</td><td>${esc(r.operatorLabel ?? '')}</td></tr>`).join('')}
       </table>
       ${aiSummary ? `<h2>AI 辅助摘要（AI 生成，需人工复核）</h2><pre>${esc(aiSummary)}</pre>` : ''}
       <script>window.onload=function(){window.print();}</script></body></html>`;
@@ -1031,17 +1036,18 @@ function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }:
           <h3>问题明细</h3>
           <div style={{ maxHeight: 420, overflow: 'auto' }}>
             <table className="data-table">
-              <thead><tr><th>业务日期</th><th>班次</th><th>线体</th><th>工位</th><th>发生开始</th><th>状态</th><th>问题</th><th>记录人</th></tr></thead>
+              <thead><tr><th>业务日期</th><th>班次</th><th>线体</th><th>工位</th><th>问题归属</th><th>发生开始</th><th>状态</th><th>问题</th><th>记录人</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td>{r.businessDate}</td><td>{r.shiftName}</td><td>{r.lineNameSnapshot}</td><td>{r.stationNameSnapshot}</td>
+                    <td>{r.ownershipName ?? ''}</td>
                     <td>{fmtLocal(r.occurredStart)}</td>
                     <td><Badge kind={r.status === 'closed' ? 'closed' : 'open'}>{statusLabel(r.status)}</Badge></td>
                     <td>{r.problem}</td><td>{r.operatorLabel}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={8} className="muted">当前筛选下没有记录</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={9} className="muted">当前筛选下没有记录</td></tr>}
               </tbody>
             </table>
           </div>

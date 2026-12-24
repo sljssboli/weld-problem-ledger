@@ -36,7 +36,7 @@ public static class ApiEndpoints
                 protocol_version = 1,
                 server_id = settings.ServerId,
                 server_name = settings.ServerName,
-                app_version = "1.0.0",
+                app_version = AppInfo.Version,
                 requires_pairing = true,
                 cert_fingerprint = CertificateStore.Fingerprint(cert)
             });
@@ -87,9 +87,7 @@ public static class ApiEndpoints
                 limits = new
                 {
                     max_photos_per_record = RecordValidator.MaxPhotos,
-                    max_photo_mb = settings.MaxPhotoMb,
-                    clock_skew_tolerance_seconds = 120,
-                    max_historical_days = settings.MinHistoricalDays
+                    max_photo_mb = settings.MaxPhotoMb
                 }
             });
         });
@@ -417,7 +415,7 @@ public static class ApiEndpoints
             return Results.Json(new
             {
                 status = "服务正常",
-                version = "1.0.0",
+                version = AppInfo.Version,
                 server_id = settings.ServerId,
                 server_name = settings.ServerName,
                 lan_ips = NetworkUtil.GetLanIPv4Addresses().Select(ip => ip.ToString()).ToList(),

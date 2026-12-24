@@ -39,7 +39,6 @@ public static class ErrorCodes
     public const string Unauthorized = "UNAUTHORIZED";
     public const string PairCodeInvalid = "PAIR_CODE_INVALID";
     public const string ValidationError = "VALIDATION_ERROR";
-    public const string ClockSkew = "CLOCK_SKEW";
     public const string PhotoHashMismatch = "PHOTO_HASH_MISMATCH";
     public const string PhotoTooLarge = "PHOTO_TOO_LARGE";
     public const string PhotoMissing = "PHOTO_MISSING";

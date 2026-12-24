@@ -54,7 +54,7 @@ export function RecordDrawer({
 
         <div className="field-row">
           <div className="field">
-            <label>线体 *</label>
+            <label>线体</label>
             <select value={row.lineId} disabled={deleted} onChange={(e) => {
               const lineId = e.target.value;
               const firstStation = (master?.stations ?? []).find((s) => s.lineId === lineId && s.active)?.id ?? row.stationId;
@@ -64,7 +64,7 @@ export function RecordDrawer({
             </select>
           </div>
           <div className="field">
-            <label>工位 *</label>
+            <label>工位</label>
             <select value={row.stationId} disabled={deleted} onChange={(e) => onChange({ stationId: e.target.value })}>
               {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               {!stations.some((s) => s.id === row.stationId) && row.stationId && <option value={row.stationId}>{row.stationNameSnapshot ?? row.stationId}（原工位）</option>}
@@ -94,7 +94,7 @@ export function RecordDrawer({
             <input type="datetime-local" value={toLocalInput(row.occurredStart)} disabled={deleted} onChange={(e) => onChange({ occurredStart: fromLocalInput(e.target.value) ?? row.occurredStart })} />
           </div>
           <div className="field">
-            <label>发生结束时间（进行中可留空）</label>
+            <label>发生结束时间（可留空，之后可补齐）</label>
             <input type="datetime-local" value={toLocalInput(row.occurredEnd)} disabled={deleted} onChange={(e) => onChange({ occurredEnd: fromLocalInput(e.target.value) })} />
           </div>
         </div>
@@ -114,12 +114,12 @@ export function RecordDrawer({
         </div>
 
         <div className="field">
-          <label>简单分析（标记已完成时必填）</label>
+          <label>简单分析</label>
           <textarea value={row.analysis} disabled={deleted} onChange={(e) => onChange({ analysis: e.target.value })} rows={3} />
         </div>
 
         <div className="field">
-          <label>处理过程与解决方式（标记已完成时必填）</label>
+          <label>处理过程与解决方式</label>
           <textarea value={row.resolution} disabled={deleted} onChange={(e) => onChange({ resolution: e.target.value })} rows={3} />
         </div>
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { Line, MasterData, OwnershipOption, Shift, ShiftRuleSet, ShiftSegment, Station } from '../types';
+import type { MasterData, ShiftRuleSet } from '../types';
 import { api, hhmmToMinutes, minutesToHHMM } from '../api';
 import { Modal, useToast, errMsg } from './common';
 
@@ -48,12 +48,11 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
           }) : rs.segments.map((g) => ({ shift_id: g.shiftId, start_minute: g.startMinute, end_minute: g.endMinute, wraps: g.wraps })))
         }))
       };
-      const saved = await api.put<MasterData & { config_version: number }>('/api/admin/master-data', payload);
-      setData({ config_version: saved.config_version, lines: saved.lines as unknown as Line[], stations: saved.stations as unknown as Station[], shifts: saved.shifts as unknown as Shift[], ownership_options: next.ownership_options ?? [], shift_rule_sets: saved.shift_rule_sets as unknown as ShiftRuleSet[] });
-      setRuleEdits({});
-      toast.push('主数据已保存，配置版本号已递增', 'success');
+      const saved = await api.put<{ config_version: number }>('/api/admin/master-data', payload);
+      toast.push(`主数据已保存（配置版本 v${saved.config_version}）`, 'success');
       onSaved();
-      load();
+      await load();
+      setRuleEdits({});
     } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   };
 

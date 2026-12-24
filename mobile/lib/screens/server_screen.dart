@@ -5,14 +5,13 @@ import 'package:flutter/material.dart';
 import '../data/config_repository.dart';
 import '../data/db.dart';
 import '../data/preview_bus.dart';
+import '../globals.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 import '../services/api_client.dart';
 import '../services/network_info.dart';
 import '../services/scan_service.dart';
 import '../services/upload_service.dart';
-
-const String appVersion = '1.0.9';
 
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});
@@ -112,7 +111,22 @@ class _ServerScreenState extends State<ServerScreen> {
 
   Future<void> _refreshPending() async {
     final pending = await UploadService.instance.collectPending();
-    if (mounted) setState(() => _pendingCount = pending.length);
+    final rawCfg = await AppDb.instance.getSetting('server_config');
+    String? lastSync;
+    int? cfgVersion;
+    if (rawCfg != null) {
+      try {
+        final m = jsonDecode(rawCfg) as Map<String, dynamic>;
+        lastSync = m['last_sync_at'] as String?;
+        cfgVersion = (m['config_version'] as int?);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _pendingCount = pending.length;
+      if (lastSync != null) _lastSync = lastSync;
+      if (cfgVersion != null) _configVersion = cfgVersion;
+    });
   }
 
   void _snack(String msg) {

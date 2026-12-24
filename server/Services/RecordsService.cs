@@ -198,7 +198,7 @@ public class RecordsService
             }
         }
 
-        var validation = RecordValidator.Validate(input, now, finalPhotos.Count, _settings.MinHistoricalDays);
+        var validation = RecordValidator.Validate(input, finalPhotos.Count);
         if (!validation.IsValid)
         {
             throw ApiException.BadRequest(validation.FirstErrorMessage ?? "字段校验失败。",

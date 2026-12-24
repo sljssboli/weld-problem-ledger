@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../data/config_repository.dart';
 import '../data/db.dart';
+import '../data/preview_bus.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 import 'api_client.dart';
@@ -61,10 +63,12 @@ class UploadService {
       if (serverConfigVersion != localVersion) {
         final boot = await ApiClient.instance.bootstrap();
         await AppDb.instance.setMasterCache(boot);
+        await PreviewBus.reload();
         cfgMap['config_version'] = serverConfigVersion;
       }
       cfgMap['last_sync_at'] = _now();
       await AppDb.instance.setSetting('server_config', jsonEncode(cfgMap));
+      await ConfigRepository.instance.reload();
 
       final pending = await collectPending();
       total.value = pending.length;
@@ -170,26 +174,14 @@ class UploadService {
         });
         return UploadItemResult(rec.id, 'conflict', '版本冲突：服务端已有更新版本，请比较后处理。');
       }
-      final permanent = e.code == 'VALIDATION_ERROR' || e.code == 'CLOCK_SKEW' || e.code == 'PHOTO_MISSING' || e.code == 'PHOTO_HASH_MISMATCH' || e.code == 'PHOTO_TOO_LARGE' || e.code == 'UNAUTHORIZED' || e.code == 'PAIR_CODE_INVALID' || e.code == 'SHIFT_UNCLASSIFIED' || e.code == 'PHOTO_INVALID';
+      final permanent = e.code == 'VALIDATION_ERROR' || e.code == 'PHOTO_MISSING' || e.code == 'PHOTO_HASH_MISMATCH' || e.code == 'PHOTO_TOO_LARGE' || e.code == 'UNAUTHORIZED' || e.code == 'PAIR_CODE_INVALID' || e.code == 'SHIFT_UNCLASSIFIED' || e.code == 'PHOTO_INVALID';
       final statusToSet = permanent ? 'pending' : 'failed';
-      String errMsg = e.message;
-      if (e.code == 'CLOCK_SKEW') {
-        final d = e.details;
-        final fe = d?['field_errors'];
-        final detail = fe is Map ? fe.values.map((v) => '$v').join('；') : '';
-        final serverTime = d?['server_time'];
-        if (detail.isNotEmpty) {
-          errMsg = serverTime == null ? detail : '$detail（服务器时间：$serverTime）';
-        } else if (serverTime != null) {
-          errMsg = '${e.message}（服务器时间：$serverTime）';
-        }
-      }
       await AppDb.instance.updateRecord(rec.id, {
         'sync_status': statusToSet,
-        'last_error': errMsg,
+        'last_error': e.message,
         'retry_count': rec.retryCount + 1,
       });
-      return UploadItemResult(rec.id, 'failed', errMsg);
+      return UploadItemResult(rec.id, 'failed', e.message);
     } catch (e) {
       await AppDb.instance.updateRecord(rec.id, {
         'sync_status': _cancelled ? 'pending' : 'failed',

@@ -16,7 +16,6 @@ public class SettingsService
     public string ServerName => _db.GetSetting("server_name") ?? "焊装问题台账服务端";
     public int LanPort => int.TryParse(_db.GetSetting("lan_port"), out var p) ? p : 17860;
     public int LocalPort => int.TryParse(_db.GetSetting("local_port"), out var p) ? p : 17861;
-    public int MinHistoricalDays => int.TryParse(_db.GetSetting("min_historical_days"), out var d) ? d : 90;
     public int MaxPhotoMb => int.TryParse(_db.GetSetting("max_photo_mb"), out var m) ? m : 20;
     public bool AdminPasswordSet => !string.IsNullOrEmpty(_db.GetSetting("admin_password_hash"));
     public int ConfigVersion

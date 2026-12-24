@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../data/db.dart';
 import '../data/preview_bus.dart';
+import '../globals.dart';
 import '../models/util.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -220,7 +221,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const Text('关于', style: TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 8),
-                      const Text('焊装现场问题台账 · Android 离线版 v1.0.0', style: TextStyle(fontSize: 13)),
+                      const Text('焊装现场问题台账 · Android 离线版 v$appVersion', style: TextStyle(fontSize: 13)),
                       const SizedBox(height: 4),
                       const Text('仅上传到服务端后的数据可恢复；未上传数据会随卸载丢失。请在交班前完成上传或使用“导出本机台账”留存。', style: TextStyle(fontSize: 12, color: Colors.grey)),
                       const SizedBox(height: 4),

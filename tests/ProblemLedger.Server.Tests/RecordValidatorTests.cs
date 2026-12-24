@@ -1,4 +1,4 @@
-using ProblemLedger.Server.Domain;
+﻿using ProblemLedger.Server.Domain;
 
 namespace ProblemLedger.Server.Tests;
 
@@ -20,7 +20,7 @@ public class RecordValidatorTests
     [Fact]
     public void Open_WithMinimumFields_IsValid()
     {
-        var r = RecordValidator.Validate(ValidOpen(), Now, photoCount: 1);
+        var r = RecordValidator.Validate(ValidOpen(), photoCount: 1);
         Assert.True(r.IsValid);
     }
 
@@ -30,21 +30,21 @@ public class RecordValidatorTests
         var input = ValidOpen();
         input.LineId = "";
         input.StationId = "";
-        var r = RecordValidator.Validate(input, Now, photoCount: 0);
+        var r = RecordValidator.Validate(input, photoCount: 0);
         Assert.True(r.IsValid);
     }
 
     [Fact]
     public void Open_NoPhoto_IsValid()
     {
-        var r = RecordValidator.Validate(ValidOpen(), Now, photoCount: 0);
+        var r = RecordValidator.Validate(ValidOpen(), photoCount: 0);
         Assert.True(r.IsValid);
     }
 
     [Fact]
     public void TooManyPhotos_IsInvalid()
     {
-        var r = RecordValidator.Validate(ValidOpen(), Now, photoCount: 5);
+        var r = RecordValidator.Validate(ValidOpen(), photoCount: 5);
         Assert.False(r.IsValid);
     }
 
@@ -53,7 +53,7 @@ public class RecordValidatorTests
     {
         var input = ValidOpen();
         input.Problem = "   \t\n ";
-        var r = RecordValidator.Validate(input, Now, 1);
+        var r = RecordValidator.Validate(input, 1);
         Assert.Contains("problem", r.FieldErrors.Keys);
     }
 
@@ -62,7 +62,7 @@ public class RecordValidatorTests
     {
         var input = ValidOpen();
         input.OccurredStart = "";
-        var r = RecordValidator.Validate(input, Now, 0);
+        var r = RecordValidator.Validate(input, 0);
         Assert.Contains("occurred_start", r.FieldErrors.Keys);
     }
 
@@ -71,7 +71,7 @@ public class RecordValidatorTests
     {
         var input = ValidOpen();
         input.Status = "closed";
-        var r = RecordValidator.Validate(input, Now, 0);
+        var r = RecordValidator.Validate(input, 0);
         Assert.True(r.IsValid);
     }
 
@@ -81,7 +81,7 @@ public class RecordValidatorTests
         var input = ValidOpen();
         input.Status = "closed";
         input.OccurredEnd = Now.AddMinutes(-40).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        var r = RecordValidator.Validate(input, Now, 0);
+        var r = RecordValidator.Validate(input, 0);
         Assert.Contains("occurred_end", r.FieldErrors.Keys);
     }
 
@@ -93,7 +93,7 @@ public class RecordValidatorTests
         input.Analysis = "分析";
         input.Resolution = "解决";
         input.OccurredEnd = Now.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        var r = RecordValidator.Validate(input, Now, 1);
+        var r = RecordValidator.Validate(input, 1);
         Assert.True(r.IsValid);
     }
 
@@ -103,10 +103,10 @@ public class RecordValidatorTests
         var future = ValidOpen();
         future.OccurredStart = Now.AddDays(30).ToString("yyyy-MM-ddTHH:mm:sszzz");
         future.OccurredEnd = Now.AddDays(30).AddHours(2).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        Assert.True(RecordValidator.Validate(future, Now, 0).IsValid);
+        Assert.True(RecordValidator.Validate(future, 0).IsValid);
 
         var old = ValidOpen();
         old.OccurredStart = Now.AddDays(-400).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        Assert.True(RecordValidator.Validate(old, Now, 0).IsValid);
+        Assert.True(RecordValidator.Validate(old, 0).IsValid);
     }
 }
