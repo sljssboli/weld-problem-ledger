@@ -1,0 +1,146 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/models.dart';
+import 'api_client.dart';
+import 'network_info.dart';
+
+class ScanProgress {
+  final int checked;
+  final int total;
+  final String current;
+  final List<ServerCandidate> found;
+  final int tcpRefused;
+  final int nonSystem;
+  const ScanProgress({required this.checked, required this.total, required this.current, required this.found, required this.tcpRefused, required this.nonSystem});
+}
+
+/// 手动扫描当前 WiFi 网段查找服务端。用户点击后才执行，可取消，不后台运行。
+class ServerScanService {
+  ServerScanService._();
+  static final ServerScanService _instance = ServerScanService._();
+  static ServerScanService get instance => _instance;
+
+  final ValueNotifier<ScanProgress?> progress = ValueNotifier<ScanProgress?>(null);
+  bool _cancelled = false;
+
+  void cancel() => _cancelled = true;
+
+  /// 开始扫描。返回找到的候选列表。onProgress 在 UI 线程回调。
+  Future<ScanResult> scan({
+    required int port,
+    void Function(ScanProgress p)? onProgress,
+  }) async {
+    _cancelled = false;
+    final net = await NetworkInfoService().currentNetwork();
+    final wifi = net['wifi'] == true;
+    final ip = (net['ip'] as String?) ?? '';
+    final prefix = (net['prefix'] as int?) ?? 24;
+    final gateway = (net['gateway'] as String?) ?? '';
+    final isVpn = net['isVpn'] == true;
+    if (!wifi || ip.isEmpty) {
+      return ScanResult(candidates: const [], checked: 0, total: 0, wifi: false, ip: ip, prefix: prefix, gateway: gateway, isVpn: isVpn, elapsedMs: 0, tcpRefused: 0, nonSystem: 0);
+    }
+    final addrs = NetworkInfoService().candidates(ip: ip, prefix: prefix, gateway: gateway);
+    final sw = Stopwatch()..start();
+    final found = <ServerCandidate>[];
+    final queue = List<String>.from(addrs);
+    var checked = 0;
+    var tcpRefused = 0;
+    var nonSystem = 0;
+    const concurrency = 40;
+    final total = queue.length;
+
+    Future<void> worker() async {
+      while (queue.isNotEmpty) {
+        if (_cancelled) return;
+        final host = queue.removeAt(0);
+        final candidate = await _probeHost(host, port);
+        checked++;
+        if (candidate != null) {
+          found.add(candidate);
+        } else if (await _tcpRefused(host, port)) {
+          tcpRefused++;
+        }
+        final prog = ScanProgress(checked: checked, total: total, current: host, found: List<ServerCandidate>.from(found), tcpRefused: tcpRefused, nonSystem: nonSystem);
+        progress.value = prog;
+        onProgress?.call(prog);
+      }
+    }
+
+    final workers = List.generate(concurrency, (_) => worker());
+    await Future.wait(workers);
+    sw.stop();
+    return ScanResult(
+      candidates: found,
+      checked: checked,
+      total: total,
+      wifi: true,
+      ip: ip,
+      prefix: prefix,
+      gateway: gateway,
+      isVpn: isVpn,
+      elapsedMs: sw.elapsedMilliseconds,
+      tcpRefused: tcpRefused,
+      nonSystem: nonSystem,
+    );
+  }
+
+  Future<bool> _tcpRefused(String host, int port) async {
+    try {
+      final socket = await Socket.connect(host, port, timeout: const Duration(milliseconds: 350));
+      socket.destroy();
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<ServerCandidate?> _probeHost(String host, int port) async {
+    try {
+      final socket = await Socket.connect(host, port, timeout: const Duration(milliseconds: 350));
+      socket.destroy();
+    } catch (_) {
+      return null;
+    }
+    final data = await ApiClient.instance.probe(host, port, timeout: const Duration(seconds: 2));
+    if (data == null) return null;
+    return ServerCandidate(
+      host: host,
+      port: port,
+      serverName: (data['server_name'] as String?) ?? '未命名服务端',
+      serverId: (data['server_id'] as String?) ?? '',
+      appVersion: (data['app_version'] as String?) ?? '',
+      certFingerprint: (data['cert_fingerprint'] as String?) ?? '',
+    );
+  }
+}
+
+class ScanResult {
+  final List<ServerCandidate> candidates;
+  final int checked;
+  final int total;
+  final bool wifi;
+  final String ip;
+  final int prefix;
+  final String gateway;
+  final bool isVpn;
+  final int elapsedMs;
+  final int tcpRefused;
+  final int nonSystem;
+  ScanResult({
+    required this.candidates,
+    required this.checked,
+    required this.total,
+    required this.wifi,
+    required this.ip,
+    required this.prefix,
+    required this.gateway,
+    required this.isVpn,
+    required this.elapsedMs,
+    required this.tcpRefused,
+    required this.nonSystem,
+  });
+}

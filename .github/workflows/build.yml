@@ -1,0 +1,171 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（例如 v1.0.0，留空则使用 0.0.0-ci）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+  NODE_VERSION: '22'
+  DOTNET_VERSION: '10.0.x'
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve version name/code
+        id: ver
+        shell: bash
+        run: |
+          REF="${{ github.ref_name }}"
+          INPUT="${{ github.event.inputs.version }}"
+          RAW="${INPUT:-$REF}"
+          if [[ "$RAW" == v* ]]; then RAW="${RAW#v}"; fi
+          if [[ -z "$RAW" || "$RAW" == "main" ]]; then RAW="0.0.0-ci"; fi
+          NAME="$RAW"
+          BASE="${NAME%%-*}"
+          IFS='.' read -r MA MI PA <<< "$BASE"
+          MA=${MA:-0}; MI=${MI:-0}; PA=${PA:-0}
+          CODE=$((MA * 10000 + MI * 100 + PA))
+          if [[ "$CODE" -le 0 ]]; then CODE=1; fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Optional release keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > mobile/android/app/keystore.jks
+          cat > mobile/android/key.properties <<EOF
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          storeFile=keystore.jks
+          EOF
+
+      - name: Flutter pub get / analyze / test
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build release APK
+        working-directory: mobile
+        run: |
+          flutter build apk --release --build-name=${{ steps.ver.outputs.name }} --build-number=${{ steps.ver.outputs.code }}
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "dist/ProblemLedger-android-v${{ steps.ver.outputs.name }}.apk"
+          sha256sum dist/*.apk > dist/SHA256SUMS-android.txt
+          cat dist/SHA256SUMS-android.txt
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*
+
+  windows:
+    name: Windows single exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web (embedded into server/wwwroot)
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Server unit tests
+        run: dotnet test tests/ProblemLedger.Server.Tests/ProblemLedger.Server.Tests.csproj -c Release
+
+      - name: Publish single-file exe
+        run: |
+          dotnet publish server/ProblemLedger.Server.csproj -c Release -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:PublishTrimmed=false `
+            -o publish
+
+      - name: Collect exe
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp publish/ProblemLedger.exe dist/ProblemLedger-win-x64.exe
+          (cd dist && sha256sum ProblemLedger-win-x64.exe > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt)
+
+      - name: Upload exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/*
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: List artifacts
+        run: find artifacts -type f -maxdepth 3 -print
+
+      - name: Create release and attach assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/android-apk/*.apk
+            artifacts/android-apk/SHA256SUMS-android.txt
+            artifacts/windows-exe/*.exe
+            artifacts/windows-exe/SHA256SUMS-windows.txt

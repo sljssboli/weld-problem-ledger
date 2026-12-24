@@ -1,0 +1,72 @@
+﻿{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "焊装现场问题台账 API",
+    "version": "1.0.0",
+    "description": "手机端 /api/v1（HTTPS 17860，设备令牌）与 PC 管理端 /api/admin（本机 HTTP 17861，管理员会话 Cookie + X-CSRF-Token）。时间使用 ISO 8601 带偏移；记录 ID 为 UUID。错误统一格式：{\"error\":{\"code\":\"...\",\"message\":\"...\",\"details\":{...}}}"
+  },
+  "servers": [
+    { "url": "https://{host}:17860", "description": "局域网服务端（手机）", "variables": { "host": { "default": "192.168.1.10" } } },
+    { "url": "http://127.0.0.1:17861", "description": "PC 本机工作台" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "deviceToken": { "type": "http", "scheme": "bearer" },
+      "adminCookie": { "type": "apiKey", "in": "cookie", "name": "pl_session" }
+    }
+  },
+  "paths": {
+    "/api/v1/probe": { "get": { "summary": "探针：确认是否为本系统服务端，仅返回服务元信息，不返回业务数据" } },
+    "/api/v1/pair": { "post": { "summary": "用 6 位配对码换取设备令牌（一次性、5 分钟有效、限制尝试次数）" } },
+    "/api/v1/presence": { "post": { "summary": "手动检查后刷新设备最近通信时间，返回服务器时间与 config_version", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/bootstrap": { "get": { "summary": "拉取线体/工位/班次/班次规则/限制/配置版本", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/photos/{sha256}": {
+      "put": { "summary": "上传照片（二进制正文；校验 SHA-256、大小、MIME 与图片解码；内容寻址幂等）", "security": [{ "deviceToken": [] }] },
+      "get": { "summary": "下载服务端照片（摘要查看）", "security": [{ "deviceToken": [] }] }
+    },
+    "/api/v1/records": { "post": { "summary": "新建或更新记录（expected_version=0 为新建；支持 Idempotency-Key；版本不一致返回 409 VERSION_CONFLICT；返回服务端计算的 business_date/shift）", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/records/{id}": {
+      "get": { "summary": "冲突时获取服务端摘要（仅本设备创建的记录）", "security": [{ "deviceToken": [] }] },
+      "delete": { "summary": "手机端软删除已同步记录（仅本设备创建，带 expected_version 与原因，写审计）", "security": [{ "deviceToken": [] }] }
+    },
+    "/api/admin/setup-status": { "get": { "summary": "首次启动状态（是否已设置管理员密码）" } },
+    "/api/admin/setup": { "post": { "summary": "首次启动设置管理员密码与服务端名称（仅未设置时可用）" } },
+    "/api/admin/login": { "post": { "summary": "管理员登录，下发 HttpOnly + SameSite=Strict 会话 Cookie 与 CSRF Token" } },
+    "/api/admin/logout": { "post": { "summary": "退出登录" } },
+    "/api/admin/me": { "get": { "summary": "当前会话信息与 CSRF Token" } },
+    "/api/admin/records": {
+      "get": { "summary": "台账筛选/分页/搜索：date_from,date_to,shift_id,line_id,station_id,status,keyword,include_deleted,page,page_size,sort_by,sort_dir" },
+      "post": { "summary": "PC 端人工新增记录（完整性校验、班次计算、审计）" }
+    },
+    "/api/admin/records/{id}": {
+      "get": { "summary": "记录详情（含照片元数据）" },
+      "put": { "summary": "PC 端修改（必须带 expected_version；版本不一致返回 409；conflict_resolved=true 表示冲突解决覆盖并写审计）" },
+      "delete": { "summary": "软删除（需原因）" }
+    },
+    "/api/admin/records/{id}/restore": { "post": { "summary": "恢复软删除记录" } },
+    "/api/admin/records/{id}/reclassify": { "post": { "summary": "人工重新归类（业务日期/班次，必须填写原因，写审计）" } },
+    "/api/admin/records/{id}/photos": { "post": { "summary": "PC 端补录照片（关联已上传的 SHA-256，标记来源，写审计）" } },
+    "/api/admin/records/{recordId}/photos/{photoId}": { "delete": { "summary": "删除记录照片（软删除引用，写审计）" } },
+    "/api/admin/photos/{sha256}": {
+      "put": { "summary": "PC 端上传照片（内容寻址）" },
+      "get": { "summary": "查看照片（thumb=true 返回缩略图）" }
+    },
+    "/api/admin/master-data": {
+      "get": { "summary": "线体/工位/班次/班次规则与配置版本" },
+      "put": { "summary": "保存主数据（校验班次规则覆盖 24 小时、无重叠；递增 config_version；写审计）" }
+    },
+    "/api/admin/pairing-codes": { "post": { "summary": "生成 6 位一次性配对码（5 分钟）" } },
+    "/api/admin/devices": { "get": { "summary": "已配对设备列表（近期通信/已离线/已撤销）" } },
+    "/api/admin/devices/{id}/revoke": { "post": { "summary": "撤销设备令牌" } },
+    "/api/admin/probe": { "get": { "summary": "探针面板：服务状态、IP/端口、运行时长、证书指纹短码、磁盘、统计、设备" } },
+    "/api/admin/probe/port-check": { "post": { "summary": "端口监听与防火墙提示" } },
+    "/api/admin/audit": { "get": { "summary": "审计日志查询（只读）：entity_type,entity_id,action,from,to,page,page_size" } },
+    "/api/admin/reports": { "post": { "summary": "生成 .xlsx 报表（ClosedXML：概览/线体汇总/问题明细/交接-未关闭/照片索引/可选 AI 辅助摘要）" } },
+    "/api/admin/reports/preview": { "post": { "summary": "报表预览：返回筛选条件下的记录与总数" } },
+    "/api/admin/ai/providers": { "get": { "summary": "AI 服务配置列表（密钥掩码）" }, "put": { "summary": "新增/编辑 AI 服务配置（API Key 仅写入，DPAPI 加密）" } },
+    "/api/admin/ai/providers/{id}/test": { "post": { "summary": "测试 AI 连接（最小请求）" } },
+    "/api/admin/ai/tasks": { "post": { "summary": "发起 AI 摘要/分析/质量建议任务（服务端调用 OpenAI 兼容接口，结果校验引用 ID，记录 ai_runs）" } },
+    "/api/admin/ai/runs": { "get": { "summary": "AI 调用记录" } },
+    "/api/admin/backup": { "get": { "summary": "备份列表" }, "post": { "summary": "手动在线备份数据库（SQLite BackupDatabase）" } }
+  }
+}

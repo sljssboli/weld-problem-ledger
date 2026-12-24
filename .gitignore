@@ -1,0 +1,44 @@
+# 构建产物与依赖
+server/bin/
+server/obj/
+server/wwwroot/assets/
+tests/*/bin/
+tests/*/obj/
+publish/
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+*.tsbuildinfo
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.idea/
+mobile/*.iml
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/app/release/
+*.user
+*.suo
+.vs/
+
+# 运行时数据（绝不可提交）
+**/data/
+*.db
+*.db-wal
+*.db-shm
+*.pfx
+*.key
+*.p12
+*.jks
+*.keystore
+key.properties
+appsettings.Production.json
+.env
+*.log
+
+# 本地工具与临时文件
+.tools/
+node_modules/
+.DS_Store
+Thumbs.db

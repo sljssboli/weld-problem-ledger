@@ -1,0 +1,68 @@
+﻿# 焊装现场问题台账系统 v1.0
+
+按《焊装现场问题台账系统_开发文档_v1.5》实现的完整工程：
+
+| 目录 | 内容 |
+|---|---|
+| `server/` | ASP.NET Core (.NET 10) 服务端：HTTPS :17860（手机/局域网）、HTTP 127.0.0.1:17861（PC 本机工作台）、内嵌 React SPA、SQLite(WAL)、ClosedXML 报表、AI 代理、自签证书与指纹固定 |
+| `web/` | React + TypeScript + Vite + AG Grid Community 的 PC 台账工作台（Ribbon、冻结列、工作表标签、详情抽屉、探针面板、报表、AI、审计、主数据） |
+| `mobile/` | Flutter Android 离线 APP：SQLite 本地记录、相机拍照、离线导出 zip（台账.xlsx + 照片 + 说明）、1080×1920 分享卡片、手动扫描/配对/上传/冲突处理 |
+| `contracts/openapi.json` | 接口契约概要 |
+| `scripts/smoke.ps1` | 接口冒烟测试（配对、照片幂等、版本冲突、时钟偏差、报表、软删除恢复等） |
+| `scripts/publish.ps1` | 单 exe 发布脚本（win-x64 自包含） |
+| `tests/ProblemLedger.Server.Tests` | 服务端单元测试（班次跨零点/边界、校验规则） |
+
+## 快速开始（开发）
+
+```powershell
+# 1) 前端构建（产物写入 server/wwwroot，随服务端内嵌进 exe）
+cd web
+npm install
+npm run build
+
+# 2) 服务端运行
+cd ../server
+dotnet run -- --data-dir D:\data\ProblemLedger
+# 浏览器打开 http://127.0.0.1:17861 完成首次启动（设置管理员密码）
+# 手机访问 https://<本机IP>:17860（自签证书，配对时固定指纹）
+```
+
+Windows 防火墙需放行“专用网络”入站 TCP 17860。
+
+## 单 exe 发布
+
+```powershell
+# 先确保 server/wwwroot/index.html 已由 web 构建生成
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
+# 产物：publish\ProblemLedger.exe（自包含 win-x64 单文件）
+```
+
+运行时数据在 exe 同目录 `data/`（数据库 `ledger.db`、`photos/`、`certs/`、`backups/`、`logs/`）。
+可用 `--data-dir <目录>` 或环境变量 `PROBLEMLEDGER_DATA_DIR` 指定数据目录；`--no-open` 不自动打开浏览器。
+
+## 测试
+
+```powershell
+# 服务端单元测试
+dotnet test tests\ProblemLedger.Server.Tests
+
+# 接口冒烟（服务端启动后，使用全新数据目录）
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
+
+# 手机分析/测试（需 Flutter SDK）
+cd mobile
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+## 关键约定
+
+- 业务日期/班次只由服务端按 `occurred_start` 和班次规则计算；跨零点班次后半段归前一天；规则按生效日期版本匹配。
+- 照片先传（`PUT /api/v1/photos/{sha256}`，内容寻址幂等）、记录后提交（`POST /api/v1/records`，版本乐观锁 + Idempotency-Key）。
+- 手机端任何联网动作由用户点击触发（查找服务器 / 检查服务器状态 / 上传待传记录），无后台扫描与自动同步。
+- 手机端离线导出 zip 与分享卡片（1080×1920，单次最多 5 张）不依赖服务器、不联网，只含本机记录。
+- AI 只在 PC 端人工确认后由服务端调用 OpenAI 兼容接口；Key 用 Windows DPAPI 加密，只写不读；结果带引用与校验，不自动写入台账。
+- 管理员单密码（PBKDF2 120k 次）+ HttpOnly/SameSite=Strict 会话 Cookie + CSRF 校验。
+- 删除均为软删除并可恢复，修改/删除/重新归类/配对/主数据变更/AI 配置均写审计日志。

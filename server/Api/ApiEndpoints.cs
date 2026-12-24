@@ -1,0 +1,724 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
+using Dapper;
+using ProblemLedger.Server.Domain;
+using ProblemLedger.Server.Infrastructure;
+using ProblemLedger.Server.Services;
+
+namespace ProblemLedger.Server;
+
+public static class ApiEndpoints
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    public static void Map(WebApplication app)
+    {
+        MapMobile(app);
+        MapAdmin(app);
+    }
+
+    // ======================= 手机端 /api/v1 =======================
+
+    private static void MapMobile(WebApplication app)
+    {
+        app.MapGet("/api/v1/probe", (SettingsService settings, CertificateStore certs, HttpContext ctx) =>
+        {
+            var cert = certs.GetOrCreate();
+            return Results.Json(new
+            {
+                service = "weld-problem-ledger",
+                protocol_version = 1,
+                server_id = settings.ServerId,
+                server_name = settings.ServerName,
+                app_version = "1.0.0",
+                requires_pairing = true,
+                cert_fingerprint = CertificateStore.Fingerprint(cert)
+            });
+        });
+
+        app.MapPost("/api/v1/pair", async (HttpContext ctx, DeviceService devices, SettingsService settings) =>
+        {
+            var req = await ReadJsonAsync<PairRequest>(ctx);
+            var ip = ctx.Connection.RemoteIpAddress?.ToString();
+            var result = devices.Pair(req, ip);
+            return Results.Json(result);
+        });
+
+        app.MapPost("/api/v1/presence", (HttpContext ctx, DeviceService devices, SettingsService settings, Db db) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            return Results.Json(new
+            {
+                server_time = TimeUtil.ServerLocalIso(DateTimeOffset.UtcNow),
+                config_version = settings.ConfigVersion,
+                device_id = device.Id,
+                device_name = device.Name,
+                server_name = settings.ServerName,
+                server_id = settings.ServerId
+            });
+        });
+
+        app.MapGet("/api/v1/bootstrap", (HttpContext ctx, DeviceService devices, MasterDataService master, SettingsService settings) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            return Results.Json(new
+            {
+                config_version = settings.ConfigVersion,
+                server_time = TimeUtil.ServerLocalIso(DateTimeOffset.UtcNow),
+                server_id = settings.ServerId,
+                server_name = settings.ServerName,
+                lines = master.GetLines().Select(l => new { l.Id, l.Code, l.Name }),
+                stations = master.GetStations().Select(s => new { s.Id, s.LineId, s.Code, s.Name }),
+                shifts = master.GetShifts().Select(s => new { s.Id, s.Code, s.Name }),
+                shift_rule_sets = master.GetShiftRuleSets().Select(rs => new
+                {
+                    rs.Id, rs.Name, rs.EffectiveFrom, rs.EffectiveTo,
+                    segments = rs.Segments.Select(g => new { g.ShiftId, g.StartMinute, g.EndMinute, g.Wraps })
+                }),
+                limits = new
+                {
+                    max_photos_per_record = RecordValidator.MaxPhotos,
+                    max_photo_mb = settings.MaxPhotoMb,
+                    clock_skew_tolerance_seconds = 120,
+                    max_historical_days = settings.MinHistoricalDays
+                }
+            });
+        });
+
+        app.MapPut("/api/v1/photos/{sha256}", async (HttpContext ctx, string sha256, DeviceService devices, PhotoStore photos) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            if (sha256.Length != 64 || !sha256.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+                throw ApiException.BadRequest("SHA-256 必须为 64 位小写十六进制。");
+            var maxBytes = photos.MaxBytes;
+            if (ctx.Request.ContentLength.HasValue && ctx.Request.ContentLength > maxBytes)
+                throw new ApiException(413, ErrorCodes.PhotoTooLarge, $"照片超过大小上限 {maxBytes / (1024 * 1024)} MB。");
+            using var ms = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
+            {
+                if (ms.Length + read > maxBytes)
+                    throw new ApiException(413, ErrorCodes.PhotoTooLarge, $"照片超过大小上限 {maxBytes / (1024 * 1024)} MB。");
+                ms.Write(buffer, 0, read);
+            }
+            if (ms.Length == 0) throw new ApiException(400, ErrorCodes.PhotoInvalid, "照片内容为空。");
+            var info = photos.Save(ms.ToArray(), sha256);
+            return Results.Json(new
+            {
+                sha256 = info.Sha256,
+                size_bytes = info.SizeBytes,
+                width = info.Width,
+                height = info.Height,
+                mime = info.Mime
+            });
+        });
+
+        app.MapPost("/api/v1/records", async (HttpContext ctx, DeviceService devices, RecordsService records, PhotoStore photos) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            var input = await ReadJsonAsync<RecordInput>(ctx);
+            var idemKey = ctx.Request.Headers["Idempotency-Key"].FirstOrDefault();
+            var rawBody = JsonSerializer.Serialize(input, JsonOpts);
+            var requestHash = Db.Sha256Hex(rawBody);
+            // 记录中的照片若未显式给 sha256，也校验
+            var result = records.SaveFromDevice(device, input, idemKey, ctx.Connection.RemoteIpAddress?.ToString(), requestHash);
+            return Results.Json(result);
+        });
+
+        app.MapGet("/api/v1/records/{id}", (HttpContext ctx, string id, DeviceService devices, RecordsService records) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            var summary = records.GetForDevice(device, id);
+            return Results.Json(summary);
+        });
+
+        app.MapDelete("/api/v1/records/{id}", async (HttpContext ctx, string id, DeviceService devices, RecordsService records) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            var body = await ReadOptionalJsonAsync<DeviceDeleteInput>(ctx) ?? new DeviceDeleteInput();
+            int expectedVersion = body.ExpectedVersion;
+            if (ctx.Request.Query.TryGetValue("expected_version", out var ev) && int.TryParse(ev, out var qv))
+                expectedVersion = qv;
+            records.SoftDeleteFromDevice(device, id, expectedVersion, body.Reason);
+            return Results.Json(new { id, deleted = true });
+        });
+
+        // 设备下载服务端照片（用于对比/查看）
+        app.MapGet("/api/v1/photos/{sha256}", (HttpContext ctx, string sha256, DeviceService devices, PhotoStore photos) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            if (sha256.Length == 64 && (sha256.All(c => c is >= '0' and <= '9') || sha256.All(c => c is >= 'a' and <= 'f')))
+            {
+                var path = photos.FindExistingPath(sha256, out var mime);
+                if (path != null) return Results.File(path, mime ?? "image/jpeg");
+            }
+            throw ApiException.NotFound("照片不存在。");
+        });
+    }
+
+    private class DeviceDeleteInput
+    {
+        public int ExpectedVersion { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    // ======================= PC 管理端 /api/admin =======================
+
+    private static void MapAdmin(WebApplication app)
+    {
+        app.MapGet("/api/admin/health", () => Results.Json(new { ok = true }));
+
+        app.MapGet("/api/admin/setup-status", (SettingsService settings) =>
+            Results.Json(new { admin_password_set = settings.AdminPasswordSet, server_name = settings.ServerName, lan_port = settings.LanPort, local_port = settings.LocalPort }));
+
+        app.MapPost("/api/admin/setup", async (HttpContext ctx, SettingsService settings, SessionService sessions) =>
+        {
+            if (settings.AdminPasswordSet)
+                throw ApiException.Conflict("SETUP_COMPLETED", "系统已完成初始化设置。");
+            var body = await ReadJsonAsync<SetupInput>(ctx);
+            if (string.IsNullOrWhiteSpace(body.AdminPassword) || body.AdminPassword.Length < 8)
+                throw ApiException.BadRequest("管理员密码至少 8 位。", new() { ["admin_password"] = "管理员密码至少 8 位。" });
+            settings.SetAdminPassword(body.AdminPassword);
+            if (!string.IsNullOrWhiteSpace(body.ServerName))
+                settings.SetServerName(body.ServerName.Trim());
+            var sessionId = sessions.CreateSession();
+            sessions.AttachCookie(ctx, sessionId);
+            return Results.Json(new { ok = true });
+        });
+
+        app.MapPost("/api/admin/login", async (HttpContext ctx, SessionService sessions) =>
+        {
+            var body = await ReadJsonAsync<LoginInput>(ctx);
+            if (!sessions.TryLogin(body.Password, out var sessionId, out var error))
+                throw new ApiException(401, ErrorCodes.Unauthorized, error ?? "密码不正确。");
+            sessions.AttachCookie(ctx, sessionId!);
+            var csrf = sessions.GetCsrf(sessionId!);
+            return Results.Json(new { ok = true, csrf_token = csrf });
+        });
+
+        app.MapPost("/api/admin/logout", (HttpContext ctx, SessionService sessions) =>
+        {
+            var sid = ctx.Request.Cookies[SessionService.CookieName];
+            if (!string.IsNullOrEmpty(sid)) sessions.DeleteSession(sid);
+            ctx.Response.Cookies.Delete(SessionService.CookieName);
+            return Results.Json(new { ok = true });
+        });
+
+        app.MapGet("/api/admin/me", (HttpContext ctx, SessionService sessions, SettingsService settings) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: false);
+            return Results.Json(new { logged_in = true, csrf_token = admin.Csrf, server_name = settings.ServerName, config_version = settings.ConfigVersion });
+        });
+
+        // ---------- 台账 ----------
+        app.MapGet("/api/admin/records", (HttpContext ctx, SessionService sessions, RecordsService records) =>
+        {
+            RequireAdmin(ctx, sessions);
+            var filter = ParseRecordFilter(ctx.Request.Query);
+            return Results.Json(records.Query(filter));
+        });
+
+        app.MapGet("/api/admin/records/{id}", (HttpContext ctx, string id, SessionService sessions, RecordsService records) =>
+        {
+            RequireAdmin(ctx, sessions);
+            var row = records.GetById(id, includeDeleted: true);
+            if (row == null) throw ApiException.NotFound("记录不存在。");
+            var photos = row.Photos ?? new List<PhotoDto>();
+            row.Photos = photos;
+            return Results.Json(row);
+        });
+
+        app.MapPost("/api/admin/records", async (HttpContext ctx, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var input = await ReadJsonAsync<RecordInput>(ctx);
+            input.ExpectedVersion = 0;
+            if (string.IsNullOrWhiteSpace(input.Id)) input.Id = Guid.NewGuid().ToString();
+            input.Source ??= "pc_manual";
+            var row = records.SaveFromAdmin(input, admin.ActorId, input.ApplyAiAssisted, input.AiRunId);
+            return Results.Json(row);
+        });
+
+        app.MapPut("/api/admin/records/{id}", async (HttpContext ctx, string id, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var input = await ReadJsonAsync<RecordInput>(ctx);
+            input.Id = id;
+            if (input.ExpectedVersion <= 0) throw ApiException.BadRequest("缺少 expected_version 版本号。");
+            input.Source ??= "pc_manual";
+            var row = records.SaveFromAdmin(input, admin.ActorId, input.ApplyAiAssisted, input.AiRunId);
+            return Results.Json(row);
+        });
+
+        app.MapDelete("/api/admin/records/{id}", async (HttpContext ctx, string id, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var rawBody = await ReadRawBodyAsync(ctx);
+            var reason = ctx.Request.Query["reason"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(reason) && !string.IsNullOrWhiteSpace(rawBody))
+            {
+                var body = ParseOptionalJson<ReasonInput>(rawBody);
+                reason = body?.Reason;
+            }
+            if (string.IsNullOrWhiteSpace(reason)) reason = "管理员删除";
+            int? version = null;
+            if (int.TryParse(ctx.Request.Query["expected_version"].FirstOrDefault(), out var v)) version = v;
+            var row = records.SoftDeleteFromAdmin(id, admin.ActorId, reason, version);
+            return Results.Json(row);
+        });
+
+        app.MapPost("/api/admin/records/{id}/restore", async (HttpContext ctx, string id, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var rawBody = await ReadRawBodyAsync(ctx);
+            var body = ParseOptionalJson<ReasonInput>(rawBody);
+            var row = records.RestoreFromAdmin(id, admin.ActorId, body?.Reason);
+            return Results.Json(row);
+        });
+
+        app.MapPost("/api/admin/records/{id}/reclassify", async (HttpContext ctx, string id, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<ReclassifyInput>(ctx);
+            var row = records.Reclassify(id, admin.ActorId, body.BusinessDate, body.ShiftId, body.Reason);
+            return Results.Json(row);
+        });
+
+        // ---------- 照片 ----------
+        app.MapPut("/api/admin/photos/{sha256}", async (HttpContext ctx, string sha256, SessionService sessions, PhotoStore photos) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
+            using var ms = new MemoryStream();
+            await ctx.Request.Body.CopyToAsync(ms);
+            if (ms.Length > photos.MaxBytes) throw new ApiException(413, ErrorCodes.PhotoTooLarge, "照片超过大小上限。");
+            var info = photos.Save(ms.ToArray(), sha256);
+            return Results.Json(new { sha256 = info.Sha256, size_bytes = info.SizeBytes, width = info.Width, height = info.Height, mime = info.Mime });
+        });
+
+        app.MapPost("/api/admin/records/{id}/photos", async (HttpContext ctx, string id, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<AddPhotosInput>(ctx);
+            var row = records.AddPhotosFromAdmin(id, admin.ActorId, body.Photos, body.ExpectedVersion, string.IsNullOrWhiteSpace(body.Source) ? "pc_import_photo" : body.Source);
+            return Results.Json(row);
+        });
+
+        app.MapDelete("/api/admin/records/{recordId}/photos/{photoId}", async (HttpContext ctx, string recordId, string photoId, SessionService sessions, RecordsService records) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadOptionalJsonAsync<ReasonInput>(ctx);
+            var row = records.DeletePhotoFromAdmin(recordId, photoId, admin.ActorId, body?.Reason);
+            return Results.Json(row);
+        });
+
+        app.MapGet("/api/admin/photos/{sha256}", (HttpContext ctx, string sha256, SessionService sessions, PhotoStore photos, bool? thumb) =>
+        {
+            RequireAdmin(ctx, sessions);
+            if (sha256.Length != 64) throw ApiException.BadRequest("SHA-256 非法。");
+            if (thumb == true)
+            {
+                var tp = photos.ThumbPath(sha256);
+                if (File.Exists(tp)) return Results.File(tp, "image/jpeg");
+            }
+            var path = photos.FindExistingPath(sha256, out var mime);
+            if (path == null) throw ApiException.NotFound("照片不存在。");
+            return Results.File(path, mime ?? "image/jpeg");
+        });
+
+        // ---------- 主数据 ----------
+        app.MapGet("/api/admin/master-data", (HttpContext ctx, SessionService sessions, MasterDataService master, SettingsService settings) =>
+        {
+            RequireAdmin(ctx, sessions);
+            return Results.Json(new
+            {
+                config_version = settings.ConfigVersion,
+                lines = master.GetLines(includeInactive: true),
+                stations = master.GetStations(includeInactive: true),
+                shifts = master.GetShifts(),
+                shift_rule_sets = master.GetShiftRuleSets()
+            });
+        });
+
+        app.MapPut("/api/admin/master-data", async (HttpContext ctx, SessionService sessions, MasterDataService master) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var input = await ReadJsonAsync<MasterDataInput>(ctx);
+            var snapshot = master.SaveMasterData(input, admin.ActorId);
+            return Results.Json(snapshot);
+        });
+
+        // ---------- 设备与配对码 ----------
+        app.MapPost("/api/admin/pairing-codes", (HttpContext ctx, SessionService sessions, DeviceService devices) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            return Results.Json(devices.CreatePairingCode(admin.ActorId));
+        });
+
+        app.MapGet("/api/admin/devices", (HttpContext ctx, SessionService sessions, DeviceService devices) =>
+        {
+            RequireAdmin(ctx, sessions);
+            var now = DateTimeOffset.UtcNow;
+            var list = devices.List().Select(d => new
+            {
+                id = d.Id,
+                name = d.Name,
+                platform = d.Platform,
+                app_version = d.AppVersion,
+                paired_at = d.PairedAt,
+                last_seen_at = d.LastSeenAt,
+                last_ip = d.LastIp,
+                revoked_at = d.RevokedAt,
+                upload_count = d.UploadCount,
+                status = !string.IsNullOrEmpty(d.RevokedAt) ? "已撤销"
+                    : (d.LastSeenAt != null && TimeUtil.TryParseIso(d.LastSeenAt, out var ls) && now - ls <= TimeSpan.FromMinutes(2) ? "近期通信" : "已离线")
+            }).ToList();
+            return Results.Json(list);
+        });
+
+        app.MapPost("/api/admin/devices/{id}/revoke", async (HttpContext ctx, string id, SessionService sessions, DeviceService devices) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadOptionalJsonAsync<ReasonInput>(ctx);
+            devices.Revoke(id, admin.ActorId, body?.Reason);
+            return Results.Json(new { ok = true });
+        });
+
+        // ---------- 探针 ----------
+        app.MapGet("/api/admin/probe", (HttpContext ctx, SessionService sessions, SettingsService settings, DeviceService devices,
+            AppPaths paths, MasterDataService master, CertificateStore certs) =>
+        {
+            RequireAdmin(ctx, sessions);
+            var db = ctx.RequestServices.GetRequiredService<Db>();
+            using var conn = db.Open();
+            var totalRecords = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM records WHERE deleted_at IS NULL");
+            var today = TimeUtil.ServerLocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd");
+            var todayRecords = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM records WHERE deleted_at IS NULL AND business_date=@today", new { today });
+            var lastUpload = conn.ExecuteScalar<string?>("SELECT MAX(last_seen_at) FROM devices WHERE last_seen_at IS NOT NULL");
+            var lastRecord = conn.ExecuteScalar<string?>("SELECT MAX(updated_at_server) FROM records");
+            var drive = new DriveInfo(Path.GetPathRoot(paths.DataDir)!);
+            var freeBytes = drive.AvailableFreeSpace;
+            var devicesList = devices.List();
+            var now = DateTimeOffset.UtcNow;
+            var cert = certs.GetOrCreate();
+
+            return Results.Json(new
+            {
+                status = "服务正常",
+                version = "1.0.0",
+                server_id = settings.ServerId,
+                server_name = settings.ServerName,
+                lan_ips = NetworkUtil.GetLanIPv4Addresses().Select(ip => ip.ToString()).ToList(),
+                lan_port = settings.LanPort,
+                local_port = settings.LocalPort,
+                uptime_seconds = (long)(now - System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime()).TotalSeconds,
+                data_dir = paths.DataDir,
+                disk_free_bytes = freeBytes,
+                disk_warn = freeBytes < 5L * 1024 * 1024 * 1024,
+                total_records = totalRecords,
+                today_records = todayRecords,
+                last_upload_at = lastUpload,
+                last_record_update = lastRecord,
+                cert_fingerprint_short = CertificateStore.Fingerprint(cert)[..8].ToUpperInvariant(),
+                devices = devicesList.Select(d => new
+                {
+                    id = d.Id,
+                    name = d.Name,
+                    platform = d.Platform,
+                    app_version = d.AppVersion,
+                    last_seen_at = d.LastSeenAt,
+                    last_ip = d.LastIp,
+                    upload_count = d.UploadCount,
+                    paired_at = d.PairedAt,
+                    revoked_at = d.RevokedAt,
+                    status = !string.IsNullOrEmpty(d.RevokedAt) ? "已撤销"
+                        : (d.LastSeenAt != null && TimeUtil.TryParseIso(d.LastSeenAt, out var ls) && now - ls <= TimeSpan.FromMinutes(2) ? "近期通信" : "已离线")
+                }).ToList(),
+                server_time = TimeUtil.ServerLocalIso(now)
+            });
+        });
+
+        app.MapPost("/api/admin/probe/port-check", (HttpContext ctx, SessionService sessions, SettingsService settings) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
+            var port = settings.LanPort;
+            var listening = true;
+            try
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                var task = tcp.ConnectAsync("127.0.0.1", settings.LocalPort);
+                listening = task.Wait(1000) && tcp.Connected;
+            }
+            catch { listening = false; }
+            return Results.Json(new
+            {
+                ok = listening,
+                lan_port = port,
+                local_port = settings.LocalPort,
+                listens_all = true,
+                tips = new[]
+                {
+                    "若手机扫描不到服务端，请在 Windows 防火墙允许“专用网络”入站 TCP " + port,
+                    "确认服务端电脑网络为“专用网络”，不要设为“公用网络”",
+                    "检查 WiFi AP 是否开启客户端隔离，手机与服务器是否在同一网段",
+                    "手机与电脑时钟差超过 2 分钟会被拒绝提交"
+                }
+            });
+        });
+
+        // ---------- 审计 ----------
+        app.MapGet("/api/admin/audit", (HttpContext ctx, SessionService sessions, AuditServiceQueries audit) =>
+        {
+            RequireAdmin(ctx, sessions);
+            var q = ctx.Request.Query;
+            return Results.Json(audit.Query(new AuditQuery(
+                q["entity_type"].FirstOrDefault(),
+                q["entity_id"].FirstOrDefault(),
+                q["action"].FirstOrDefault(),
+                q["from"].FirstOrDefault(),
+                q["to"].FirstOrDefault(),
+                int.TryParse(q["page"].FirstOrDefault(), out var p) ? p : 1,
+                int.TryParse(q["page_size"].FirstOrDefault(), out var ps) ? ps : 50)));
+        });
+
+        // ---------- 报表 ----------
+        app.MapPost("/api/admin/reports", async (HttpContext ctx, SessionService sessions, ReportService reports) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<ReportInput>(ctx);
+            var (content, fileName) = reports.GenerateExcel(body.Filter ?? new RecordFilter(), admin.ActorId, body.ReportType ?? "日报", body.AiSummary);
+            return Results.File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                fileName, enableRangeProcessing: false);
+        });
+
+        app.MapPost("/api/admin/reports/preview", async (HttpContext ctx, SessionService sessions, RecordsService records) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<ReportInput>(ctx);
+            var filter = body.Filter ?? new RecordFilter();
+            filter.Page = 1; filter.PageSize = 1000;
+            return Results.Json(records.Query(filter));
+        });
+
+        // ---------- AI ----------
+        app.MapGet("/api/admin/ai/providers", (HttpContext ctx, SessionService sessions, AiService ai) =>
+        {
+            RequireAdmin(ctx, sessions);
+            return Results.Json(ai.ListProviders());
+        });
+
+        app.MapPut("/api/admin/ai/providers", async (HttpContext ctx, SessionService sessions, AiService ai) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<AiProviderInput>(ctx);
+            return Results.Json(ai.SaveProvider(body, admin.ActorId));
+        });
+
+        app.MapPost("/api/admin/ai/providers/{id}/test", async (HttpContext ctx, string id, SessionService sessions, AiService ai) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
+            return Results.Json(await ai.TestProviderAsync(id));
+        });
+
+        app.MapPost("/api/admin/ai/tasks", async (HttpContext ctx, SessionService sessions, AiService ai) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<AiTaskInput>(ctx);
+            return Results.Json(await ai.RunTaskAsync(body, admin.ActorId));
+        });
+
+        app.MapGet("/api/admin/ai/runs", (HttpContext ctx, SessionService sessions, AiService ai) =>
+        {
+            RequireAdmin(ctx, sessions);
+            return Results.Json(ai.ListRuns());
+        });
+
+        // ---------- 备份 ----------
+        app.MapPost("/api/admin/backup", (HttpContext ctx, SessionService sessions, AppPaths paths, Db db, SettingsService settings) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var dir = Path.Combine(paths.BackupsDir, stamp);
+            Directory.CreateDirectory(dir);
+            var dest = Path.Combine(dir, "ledger.db");
+            using (var src = db.Open())
+            using (var dst = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dest}"))
+            {
+                dst.Open();
+                src.BackupDatabase(dst);
+            }
+            // 照片增量清单
+            var photoCount = Directory.Exists(paths.PhotosDir) ? Directory.GetFiles(paths.PhotosDir, "*.*", SearchOption.AllDirectories).Length : 0;
+            File.WriteAllText(Path.Combine(dir, "backup-info.txt"),
+                $"备份时间: {TimeUtil.ServerLocalIso(DateTimeOffset.UtcNow)}\r\n数据库: ledger.db\r\n照片文件数: {photoCount}\r\n说明: 照片目录未复制，请单独复制 data/photos 增量。\r\n");
+            using var conn = db.Open();
+            AuditService.Write(conn, null, "admin", admin.ActorId, "backup.create", "backup", stamp, null, null, "手动备份");
+            return Results.Json(new { ok = true, path = dir, photo_files = photoCount, created_at = TimeUtil.ServerLocalIso(DateTimeOffset.UtcNow) });
+        });
+
+        app.MapGet("/api/admin/backup", (HttpContext ctx, SessionService sessions, AppPaths paths) =>
+        {
+            RequireAdmin(ctx, sessions);
+            var items = Directory.Exists(paths.BackupsDir)
+                ? Directory.GetDirectories(paths.BackupsDir).Select(d => new
+                {
+                    name = Path.GetFileName(d),
+                    created_at = Directory.GetCreationTime(d).ToString("yyyy-MM-dd HH:mm:ss"),
+                    size_bytes = Directory.GetFiles(d, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
+                }).OrderByDescending(x => x.name).ToList()
+                : new();
+            return Results.Json(new { backup_dir = paths.BackupsDir, items });
+        });
+    }
+
+    // ======================= 辅助 =======================
+
+    private record AdminContext(string ActorId, string Csrf);
+
+    private static AdminContext RequireAdmin(HttpContext ctx, SessionService sessions, bool requireCsrf = false)
+    {
+        var sid = ctx.Request.Cookies[SessionService.CookieName];
+        if (string.IsNullOrWhiteSpace(sid)) throw ApiException.Unauthorized("请先登录管理员账号。");
+        var csrf = sessions.GetCsrf(sid);
+        if (csrf == null) throw ApiException.Unauthorized("会话已过期，请重新登录。");
+        if (requireCsrf)
+        {
+            var provided = ctx.Request.Headers["X-CSRF-Token"].FirstOrDefault();
+            if (string.IsNullOrEmpty(provided) || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                    System.Text.Encoding.UTF8.GetBytes(provided), System.Text.Encoding.UTF8.GetBytes(csrf)))
+                throw new ApiException(403, ErrorCodes.Forbidden, "CSRF 校验失败。");
+            // 校验 Origin 仅允许本机回环或局域网来源的页面
+            var origin = ctx.Request.Headers.Origin.FirstOrDefault();
+            if (!string.IsNullOrEmpty(origin) && Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+            {
+                var host = ctx.Request.Host.Host;
+                var isLoopback = uri.Host is "127.0.0.1" or "localhost";
+                if (!isLoopback && !string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(403, ErrorCodes.Forbidden, "来源不被允许。");
+            }
+        }
+        return new AdminContext("admin@" + Environment.MachineName, csrf);
+    }
+
+    private static DeviceRow RequireDevice(HttpContext ctx, DeviceService devices)
+    {
+        var auth = ctx.Request.Headers.Authorization.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            throw ApiException.Unauthorized("缺少设备令牌。");
+        var token = auth["Bearer ".Length..].Trim();
+        var device = devices.Authenticate(token);
+        if (device == null) throw ApiException.Unauthorized("设备令牌无效或已被撤销，请重新配对。");
+        return device;
+    }
+
+    private static async Task<T> ReadJsonAsync<T>(HttpContext ctx)
+    {
+        try
+        {
+            var result = await JsonSerializer.DeserializeAsync<T>(ctx.Request.Body, JsonOpts, ctx.RequestAborted);
+            if (result == null) throw ApiException.BadRequest("请求体不能为空。");
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            throw ApiException.BadRequest("请求 JSON 格式不正确：" + ex.Message);
+        }
+    }
+
+    private static async Task<string?> ReadRawBodyAsync(HttpContext ctx)
+    {
+        using var reader = new StreamReader(ctx.Request.Body, System.Text.Encoding.UTF8);
+        var text = await reader.ReadToEndAsync();
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    private static T? ParseOptionalJson<T>(string? raw) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try { return JsonSerializer.Deserialize<T>(raw, JsonOpts); }
+        catch (JsonException) { return null; }
+    }
+
+    private static async Task<T?> ReadOptionalJsonAsync<T>(HttpContext ctx) where T : class
+    {
+        try
+        {
+            if (ctx.Request.ContentLength is 0) return null;
+            var result = await JsonSerializer.DeserializeAsync<T>(ctx.Request.Body, JsonOpts, ctx.RequestAborted);
+            return result;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static RecordFilter ParseRecordFilter(IQueryCollection q)
+    {
+        int page = 1, pageSize = 100;
+        int.TryParse(q["page"].FirstOrDefault(), out page);
+        int.TryParse(q["page_size"].FirstOrDefault(), out pageSize);
+        return new RecordFilter
+        {
+            DateFrom = q["date_from"].FirstOrDefault(),
+            DateTo = q["date_to"].FirstOrDefault(),
+            ShiftId = q["shift_id"].FirstOrDefault(),
+            LineId = q["line_id"].FirstOrDefault(),
+            StationId = q["station_id"].FirstOrDefault(),
+            Status = q["status"].FirstOrDefault(),
+            Keyword = q["keyword"].FirstOrDefault(),
+            IncludeDeleted = q["include_deleted"].FirstOrDefault() == "true",
+            Page = Math.Max(1, page),
+            PageSize = Math.Clamp(pageSize, 1, 1000),
+            SortBy = q["sort_by"].FirstOrDefault(),
+            SortDir = q["sort_dir"].FirstOrDefault()
+        };
+    }
+}
+
+public class SetupInput
+{
+    public string AdminPassword { get; set; } = "";
+    public string? ServerName { get; set; }
+}
+
+public class LoginInput
+{
+    public string Password { get; set; } = "";
+}
+
+public class ReasonInput
+{
+    public string? Reason { get; set; }
+}
+
+public class ReclassifyInput
+{
+    public string BusinessDate { get; set; } = "";
+    public string ShiftId { get; set; } = "";
+    public string? Reason { get; set; }
+}
+
+public class AddPhotosInput
+{
+    public int? ExpectedVersion { get; set; }
+    public string Source { get; set; } = "pc_import_photo";
+    public List<PhotoRefInput> Photos { get; set; } = new();
+}
+
+public class ReportInput
+{
+    public RecordFilter? Filter { get; set; }
+    public string? ReportType { get; set; }
+    public string? AiSummary { get; set; }
+}
