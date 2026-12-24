@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { Line, MasterData, Shift, ShiftRuleSet, ShiftSegment, Station } from '../types';
+import type { Line, MasterData, OwnershipOption, Shift, ShiftRuleSet, ShiftSegment, Station } from '../types';
 import { api, hhmmToMinutes, minutesToHHMM } from '../api';
 import { Modal, useToast, errMsg } from './common';
 
@@ -11,6 +11,7 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
   const [newLine, setNewLine] = useState({ code: '', name: '' });
   const [newStation, setNewStation] = useState({ lineId: '', code: '', name: '' });
   const [newShift, setNewShift] = useState({ code: '', name: '' });
+  const [newOwnership, setNewOwnership] = useState({ code: '', name: '' });
   const [newRule, setNewRule] = useState({ id: '', name: '', effectiveFrom: '' });
   const [ruleEdits, setRuleEdits] = useState<Record<string, string[][]>>({});
 
@@ -31,20 +32,24 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
     setBusy(true); setError(null);
     try {
       const payload = {
-        lines: next.lines.map((l) => ({ ...l })),
-        stations: next.stations.map((s) => ({ ...s })),
-        shifts: next.shifts.map((s) => ({ ...s })),
+        lines: next.lines.map((l) => ({ id: l.id, code: l.code, name: l.name, sort_order: l.sortOrder, active: l.active })),
+        stations: next.stations.map((s) => ({ id: s.id, line_id: s.lineId, code: s.code, name: s.name, sort_order: s.sortOrder, active: s.active })),
+        shifts: next.shifts.map((s) => ({ id: s.id, code: s.code, name: s.name, sort_order: s.sortOrder, active: s.active })),
+        ownership_options: (next.ownership_options ?? []).map((o) => ({ id: o.id, code: o.code, name: o.name, sort_order: o.sortOrder, active: o.active })),
         shift_rule_sets: next.shift_rule_sets.map((rs) => ({
-          ...rs,
+          id: rs.id,
+          name: rs.name,
+          effective_from: rs.effectiveFrom,
+          effective_to: rs.effectiveTo,
           segments: (ruleEdits[rs.id] ? ruleEdits[rs.id].map(([shiftId, start, end]) => {
             const s = hhmmToMinutes(start); const e = hhmmToMinutes(end);
             if (s === null || e === null) throw new Error(`班次段 ${start}-${end} 时间格式应为 HH:mm`);
-            return { shiftId, startMinute: s, endMinute: e === 0 ? 0 : e, wraps: s > e };
-          }) : rs.segments.map((g) => ({ ...g })))
+            return { shift_id: shiftId, start_minute: s, end_minute: e === 0 ? 0 : e, wraps: s > e };
+          }) : rs.segments.map((g) => ({ shift_id: g.shiftId, start_minute: g.startMinute, end_minute: g.endMinute, wraps: g.wraps })))
         }))
       };
       const saved = await api.put<MasterData & { config_version: number }>('/api/admin/master-data', payload);
-      setData({ config_version: saved.config_version, lines: saved.lines as unknown as Line[], stations: saved.stations as unknown as Station[], shifts: saved.shifts as unknown as Shift[], shift_rule_sets: saved.shift_rule_sets as unknown as ShiftRuleSet[] });
+      setData({ config_version: saved.config_version, lines: saved.lines as unknown as Line[], stations: saved.stations as unknown as Station[], shifts: saved.shifts as unknown as Shift[], ownership_options: next.ownership_options ?? [], shift_rule_sets: saved.shift_rule_sets as unknown as ShiftRuleSet[] });
       setRuleEdits({});
       toast.push('主数据已保存，配置版本号已递增', 'success');
       onSaved();
@@ -52,9 +57,16 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
     } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   };
 
-  const toggleActive = (kind: 'lines' | 'stations' | 'shifts', id: string) => {
-    const list = data[kind].map((x: any) => (x.id === id ? { ...x, active: !x.active } : x));
+  const toggleActive = (kind: 'lines' | 'stations' | 'shifts' | 'ownership_options', id: string) => {
+    const list = (data[kind] ?? []).map((x: any) => (x.id === id ? { ...x, active: !x.active } : x));
     setData({ ...data, [kind]: list } as MasterData);
+  };
+
+  const addOwnership = () => {
+    if (!newOwnership.code.trim() || !newOwnership.name.trim()) { setError('问题归属编号和名称不能为空'); return; }
+    const list = data.ownership_options ?? [];
+    setData({ ...data, ownership_options: [...list, { id: 'own-' + Math.random().toString(36).slice(2, 10), code: newOwnership.code.trim(), name: newOwnership.name.trim(), sortOrder: list.length + 1, active: true }] });
+    setNewOwnership({ code: '', name: '' });
   };
 
   const addLine = () => {
@@ -166,6 +178,28 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
             <td><input type="text" placeholder="工位编号" value={newStation.code} onChange={(e) => setNewStation({ ...newStation, code: e.target.value })} /></td>
             <td><input type="text" placeholder="工位名称" value={newStation.name} onChange={(e) => setNewStation({ ...newStation, name: e.target.value })} /></td>
             <td colSpan={3}><button className="rbtn" onClick={addStation}>＋ 添加工位</button></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>问题归属</h3>
+      <div className="small muted mb8">手机端/PC 端编辑记录时“问题归属”下拉选项；停用的选项不再出现在新记录下拉中。</div>
+      <table className="data-table mb8">
+        <thead><tr><th>编号</th><th>名称</th><th>排序</th><th>启用</th><th>ID</th></tr></thead>
+        <tbody>
+          {(data.ownership_options ?? []).map((o) => (
+            <tr key={o.id}>
+              <td><input type="text" value={o.code} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, code: e.target.value } : x)) })} /></td>
+              <td><input type="text" value={o.name} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, name: e.target.value } : x)) })} /></td>
+              <td><input type="number" style={{ width: 64 }} value={o.sortOrder} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
+              <td><input type="checkbox" checked={o.active} onChange={() => toggleActive('ownership_options', o.id)} /></td>
+              <td className="mono">{o.id}</td>
+            </tr>
+          ))}
+          <tr>
+            <td><input type="text" placeholder="归属编号（如 TOOLING）" value={newOwnership.code} onChange={(e) => setNewOwnership({ ...newOwnership, code: e.target.value })} /></td>
+            <td><input type="text" placeholder="归属名称（如 工装夹具）" value={newOwnership.name} onChange={(e) => setNewOwnership({ ...newOwnership, name: e.target.value })} /></td>
+            <td colSpan={3}><button className="rbtn" onClick={addOwnership}>＋ 添加问题归属</button></td>
           </tr>
         </tbody>
       </table>

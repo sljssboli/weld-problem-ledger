@@ -6,6 +6,7 @@ class MasterCache {
   List<Map<String, dynamic>> lines = [];
   List<Map<String, dynamic>> stations = [];
   List<Map<String, dynamic>> shifts = [];
+  List<Map<String, dynamic>> ownershipOptions = [];
   List<Map<String, dynamic>> shiftRuleSets = [];
   Map<String, dynamic> limits = {};
   int configVersion = 0;
@@ -18,12 +19,15 @@ class MasterCache {
 
   Map<String, String> get shiftNames => {for (final s in shifts) s['id'] as String: (s['name'] as String? ?? s['id'] as String)};
 
+  String ownershipName(String id) => ownershipOptions.firstWhere((o) => o['id'] == id, orElse: () => {'name': id})['name'] as String? ?? id;
+
   static Future<MasterCache> load() async {
     final raw = await AppDb.instance.getMasterCache();
     final c = MasterCache();
     c.lines = (raw['lines'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     c.stations = (raw['stations'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     c.shifts = (raw['shifts'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    c.ownershipOptions = (raw['ownership_options'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     c.shiftRuleSets = (raw['shift_rule_sets'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     c.limits = raw['limits'] is Map ? Map<String, dynamic>.from(raw['limits'] as Map) : {};
     c.configVersion = (raw['config_version'] as int?) ?? 0;

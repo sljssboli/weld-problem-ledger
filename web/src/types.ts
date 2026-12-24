@@ -1,6 +1,7 @@
 export type Line = { id: string; code: string; name: string; sortOrder: number; active: boolean };
 export type Station = { id: string; lineId: string; code: string; name: string; sortOrder: number; active: boolean };
 export type Shift = { id: string; code: string; name: string; sortOrder: number; active: boolean };
+export type OwnershipOption = { id: string; code: string; name: string; sortOrder: number; active: boolean };
 export type ShiftSegment = { shiftId: string; startMinute: number; endMinute: number; wraps: boolean };
 export type ShiftRuleSet = { id: string; name: string; effectiveFrom: string; effectiveTo: string | null; segments: ShiftSegment[] };
 
@@ -30,6 +31,8 @@ export type RecordRow = {
   stationId: string;
   lineNameSnapshot: string | null;
   stationNameSnapshot: string | null;
+  ownershipId: string;
+  ownershipName: string | null;
   problem: string;
   analysis: string;
   resolution: string;
@@ -95,6 +98,7 @@ export type MasterData = {
   lines: Line[];
   stations: Station[];
   shifts: Shift[];
+  ownership_options: OwnershipOption[];
   shift_rule_sets: ShiftRuleSet[];
 };
 

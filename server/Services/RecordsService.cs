@@ -28,6 +28,8 @@ public class RecordSummaryDto
     public int Version { get; set; }
     public string LineId { get; set; } = "";
     public string StationId { get; set; } = "";
+    public string OwnershipId { get; set; } = "";
+    public string? OwnershipName { get; set; }
     public string Problem { get; set; } = "";
     public string Analysis { get; set; } = "";
     public string Resolution { get; set; } = "";
@@ -168,6 +170,12 @@ public class RecordsService
             if (station == null) fieldErrors["station_id"] = "工位不存在或已停用。";
             else if (line != null && station.LineId != line.Id) fieldErrors["station_id"] = "所选工位不属于所选线体。";
         }
+        OwnershipOption? ownership = null;
+        if (!string.IsNullOrWhiteSpace(input.OwnershipId))
+        {
+            ownership = conn.QueryFirstOrDefault<OwnershipOption>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM ownership_options WHERE id=@id AND active=1", new { id = input.OwnershipId }, tx);
+            if (ownership == null) fieldErrors["ownership_id"] = "问题归属不存在或已停用。";
+        }
         if (fieldErrors.Count > 0)
             throw ApiException.BadRequest(fieldErrors.First().Value, fieldErrors.ToDictionary(k => k.Key, v => (object?)v.Value));
 
@@ -243,16 +251,17 @@ public class RecordsService
         if (existing == null)
         {
             newVersion = 1;
-            conn.Execute(@"INSERT INTO records(id,business_date,shift_id,shift_rule_set_id,line_id,station_id,line_name_snapshot,station_name_snapshot,
+            conn.Execute(@"INSERT INTO records(id,business_date,shift_id,shift_rule_set_id,line_id,station_id,line_name_snapshot,station_name_snapshot,ownership_id,
                               problem,analysis,resolution,occurred_start,occurred_end,status,operator_label,device_id,source,version,
                               classification_overridden,override_reason,created_at_client,created_at_server,updated_at_server,ai_assisted)
-                           VALUES(@Id,@businessDate,@shiftId,@ruleSetId,@LineId,@StationId,@LineName,@StationName,
+                           VALUES(@Id,@businessDate,@shiftId,@ruleSetId,@LineId,@StationId,@LineName,@StationName,@OwnershipId,
                               @Problem,@Analysis,@Resolution,@OccurredStart,@OccurredEnd,@Status,@OperatorLabel,@DeviceId,@Source,1,
                               0,NULL,@CreatedAtClient,@now,@now,@aiAssisted)",
                 new
                 {
                     input.Id, businessDate, shiftId, ruleSetId, input.LineId, input.StationId,
                     LineName = line?.Name ?? "", StationName = station?.Name ?? "",
+                    OwnershipId = ownership?.Id ?? input.OwnershipId ?? "",
                     Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
                     input.Status, input.OperatorLabel, DeviceId = device?.Id, Source = source,
@@ -264,6 +273,7 @@ public class RecordsService
             newVersion = existing.Version + 1;
             conn.Execute(@"UPDATE records SET business_date=@businessDate, shift_id=@shiftId, shift_rule_set_id=@ruleSetId,
                               line_id=@LineId, station_id=@StationId, line_name_snapshot=@LineName, station_name_snapshot=@StationName,
+                              ownership_id=@OwnershipId,
                               problem=@Problem, analysis=@Analysis, resolution=@Resolution,
                               occurred_start=@OccurredStart, occurred_end=@OccurredEnd, status=@Status, operator_label=@OperatorLabel,
                               source=@Source,
@@ -274,6 +284,7 @@ public class RecordsService
                 {
                     input.Id, businessDate, shiftId, ruleSetId, input.LineId, input.StationId,
                     LineName = line?.Name ?? "", StationName = station?.Name ?? "",
+                    OwnershipId = ownership?.Id ?? input.OwnershipId ?? "",
                     Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
                     input.Status, OperatorLabel = input.OperatorLabel ?? existing.OperatorLabel,
@@ -317,7 +328,7 @@ public class RecordsService
         var afterPhotos = LoadPhotos(conn, tx, input.Id, activeOnly: true);
         var snapshot = new
         {
-            afterRow.Id, afterRow.Version, afterRow.LineId, afterRow.StationId, afterRow.Problem, afterRow.Analysis, afterRow.Resolution,
+            afterRow.Id, afterRow.Version, afterRow.LineId, afterRow.StationId, afterRow.OwnershipId, afterRow.Problem, afterRow.Analysis, afterRow.Resolution,
             afterRow.OccurredStart, afterRow.OccurredEnd, afterRow.Status, afterRow.BusinessDate, afterRow.ShiftId,
             afterRow.OperatorLabel, afterRow.Source,
             Photos = afterPhotos.Select(p => new { p.Id, p.Sha256, p.Source }).ToList()
@@ -382,6 +393,7 @@ public class RecordsService
             ["business_date"] = "r.business_date",
             ["updated_at"] = "r.updated_at_server",
             ["operator"] = "r.operator_label",
+            ["ownership"] = "r.ownership_id",
             ["source"] = "r.source",
             ["version"] = "r.version",
             ["id"] = "r.id",
@@ -392,7 +404,7 @@ public class RecordsService
         var total = conn.ExecuteScalar<int>($"SELECT COUNT(*) FROM records r {clause}", new DynamicParameters(args));
         var rows = conn.Query<RecordRow>($@"SELECT r.id, r.business_date AS BusinessDate, r.shift_id AS ShiftId, s.name AS ShiftName,
                     r.shift_rule_set_id AS ShiftRuleSetId, r.line_id AS LineId, r.station_id AS StationId,
-                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot,
+                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot, r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
                     r.problem, r.analysis, r.resolution, r.occurred_start AS OccurredStart, r.occurred_end AS OccurredEnd,
                     r.status, r.operator_label AS OperatorLabel, r.device_id AS DeviceId, d.name AS DeviceName, r.source,
                     r.version, r.classification_overridden AS ClassificationOverridden, r.override_reason AS OverrideReason,
@@ -434,6 +446,7 @@ public class RecordsService
         return new RecordSummaryDto
         {
             Id = row.Id, Version = row.Version, LineId = row.LineId, StationId = row.StationId,
+            OwnershipId = row.OwnershipId, OwnershipName = row.OwnershipName,
             Problem = row.Problem, Analysis = row.Analysis, Resolution = row.Resolution,
             OccurredStart = row.OccurredStart ?? "", OccurredEnd = row.OccurredEnd, Status = row.Status,
             BusinessDate = row.BusinessDate ?? "", ShiftId = row.ShiftId ?? "", ShiftName = row.ShiftName,
@@ -591,14 +604,14 @@ public class RecordsService
     internal static object SnapshotForAudit(RecordRow r) => new
     {
         r.Id, r.Version, r.BusinessDate, r.ShiftId, r.LineId, r.StationId, r.Problem, r.Analysis, r.Resolution,
-        r.OccurredStart, r.OccurredEnd, r.Status, r.OperatorLabel, r.PhotoCount, r.DeletedAt, r.ClassificationOverridden
+        r.OccurredStart, r.OccurredEnd, r.Status, r.OperatorLabel, r.OwnershipId, r.PhotoCount, r.DeletedAt, r.ClassificationOverridden
     };
 
     internal RecordRow? LoadRow(SqliteConnection conn, SqliteTransaction? tx, string id, bool includeDeleted)
     {
         var sql = $@"SELECT r.id, r.business_date AS BusinessDate, r.shift_id AS ShiftId, s.name AS ShiftName,
                     r.shift_rule_set_id AS ShiftRuleSetId, r.line_id AS LineId, r.station_id AS StationId,
-                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot,
+                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot, r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
                     r.problem, r.analysis, r.resolution, r.occurred_start AS OccurredStart, r.occurred_end AS OccurredEnd,
                     r.status, r.operator_label AS OperatorLabel, r.device_id AS DeviceId, d.name AS DeviceName, r.source,
                     r.version, r.classification_overridden AS ClassificationOverridden, r.override_reason AS OverrideReason,

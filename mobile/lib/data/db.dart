@@ -26,12 +26,17 @@ class AppDb {
     final path = p.join(base, 'problem_ledger.db');
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) async {
         await _createSchema(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute("ALTER TABLE records ADD COLUMN ownership_id TEXT NOT NULL DEFAULT ''");
+        }
       },
     );
     return _db!;
@@ -43,6 +48,7 @@ class AppDb {
         id TEXT PRIMARY KEY,
         line_id TEXT NOT NULL DEFAULT '',
         station_id TEXT NOT NULL DEFAULT '',
+        ownership_id TEXT NOT NULL DEFAULT '',
         problem TEXT NOT NULL DEFAULT '',
         analysis TEXT NOT NULL DEFAULT '',
         resolution TEXT NOT NULL DEFAULT '',
@@ -195,7 +201,7 @@ class AppDb {
     final normalized = normalizeMasterData(bootstrap);
     final now = DateTime.now().toIso8601String();
     await d.transaction((txn) async {
-      for (final key in ['lines', 'stations', 'shifts', 'shift_rule_sets', 'limits', 'config_version', 'server_time']) {
+      for (final key in ['lines', 'stations', 'shifts', 'ownership_options', 'shift_rule_sets', 'limits', 'config_version', 'server_time']) {
         if (normalized.containsKey(key)) {
           await txn.insert(
             'master_cache',

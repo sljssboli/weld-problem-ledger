@@ -105,6 +105,24 @@ public class SettingsService
             conn.Execute(@"INSERT INTO shift_segments(rule_set_id,shift_id,start_minute,end_minute,wraps)
                            VALUES('ruleset-v1','night',1200,480,1)", transaction: tx);
         }
+
+        var ownershipCount = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM ownership_options", transaction: tx);
+        if (ownershipCount == 0)
+        {
+            var options = new (string Id, string Code, string Name, int Sort)[]
+            {
+                ("own-equipment", "EQUIPMENT", "设备", 1),
+                ("own-tooling", "TOOLING", "工装夹具", 2),
+                ("own-process", "PROCESS", "工艺", 3),
+                ("own-material", "MATERIAL", "来料", 4),
+                ("own-other", "OTHER", "其他", 5),
+            };
+            foreach (var o in options)
+            {
+                conn.Execute(@"INSERT INTO ownership_options(id,code,name,sort_order,active,created_at,updated_at)
+                               VALUES(@Id,@Code,@Name,@Sort,1,@Now,@Now)", new { o.Id, o.Code, o.Name, o.Sort, Now = now }, tx);
+            }
+        }
         tx.Commit();
     }
 

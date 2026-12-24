@@ -32,6 +32,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
   late bool _isNew;
   String _lineId = '';
   String _stationId = '';
+  String _ownershipId = '';
   final _problemCtrl = TextEditingController();
   final _analysisCtrl = TextEditingController();
   final _resolutionCtrl = TextEditingController();
@@ -48,6 +49,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
   List<Map<String, dynamic>> _lines = [];
   List<Map<String, dynamic>> _stations = [];
   List<Map<String, dynamic>> _shifts = [];
+  List<Map<String, dynamic>> _ownershipOptions = [];
   List<Map<String, dynamic>> _ruleSets = [];
   Map<String, String> _shiftNames = {};
   String? _serverSummaryJson;
@@ -60,6 +62,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
     _id = init?.id ?? uuidV4();
     _lineId = init?.lineId ?? '';
     _stationId = init?.stationId ?? '';
+    _ownershipId = init?.ownershipId ?? '';
     _problemCtrl.text = init?.problem ?? '';
     _analysisCtrl.text = init?.analysis ?? '';
     _resolutionCtrl.text = init?.resolution ?? '';
@@ -88,6 +91,8 @@ class _RecordFormPageState extends State<RecordFormPage> {
     _stations = rawStations.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final rawShifts = (cache['shifts'] as List? ?? const []);
     _shifts = rawShifts.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final rawOwnership = (cache['ownership_options'] as List? ?? const []);
+    _ownershipOptions = rawOwnership.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final rawRules = (cache['shift_rule_sets'] as List? ?? const []);
     _ruleSets = rawRules.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     _shiftNames = {for (final s in _shifts) s['id'] as String: (s['name'] as String? ?? s['id'] as String)};
@@ -193,6 +198,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
   Map<String, String> _validate() {
     final errs = <String, String>{};
     if (_problemCtrl.text.trim().isEmpty) errs['problem'] = '请填写问题描述';
+    if (_ownershipId.isEmpty) errs['ownership_id'] = '请选择问题归属';
     if (_occurredEnd != null && _occurredEnd!.isBefore(_occurredStart)) errs['occurred_end'] = '结束时间不得早于开始时间';
     return errs;
   }
@@ -228,6 +234,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
         id: _id,
         lineId: _lineId,
         stationId: _stationId,
+        ownershipId: _ownershipId,
         problem: _problemCtrl.text.trim(),
         analysis: _analysisCtrl.text.trim(),
         resolution: _resolutionCtrl.text.trim(),
@@ -360,6 +367,18 @@ class _RecordFormPageState extends State<RecordFormPage> {
             ),
             if (_fieldErrors['station_id'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['station_id']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
+            const Text('问题归属 *', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            DropdownButtonFormField<String>(
+              key: ValueKey('ownership-$_ownershipId-${_ownershipOptions.length}'),
+              initialValue: _ownershipOptions.any((o) => o['id'] == _ownershipId) ? _ownershipId : null,
+              isExpanded: true,
+              decoration: const InputDecoration(hintText: '选择问题归属'),
+              items: _ownershipOptions.map((o) => DropdownMenuItem(value: o['id'] as String, child: Text((o['name'] as String?) ?? (o['id'] as String)))).toList(),
+              onChanged: (v) => setState(() => _ownershipId = v ?? ''),
+            ),
+            if (_ownershipOptions.isEmpty) const Padding(padding: EdgeInsets.only(top: 2), child: Text('尚未缓存问题归属选项：请在“服务器”页联网同步主数据后再选择。', style: TextStyle(fontSize: 12, color: Color(0xFFB45309)))),
+            if (_fieldErrors['ownership_id'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['ownership_id']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
+            const SizedBox(height: 10),
             const Text('问题 *', style: TextStyle(fontSize: 12, color: Colors.grey)),
             TextField(
               controller: _problemCtrl,
@@ -469,6 +488,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
   String _missingText() {
     final missing = <String>[];
     if (_problemCtrl.text.trim().isEmpty) missing.add('问题');
+    if (_ownershipId.isEmpty) missing.add('问题归属');
     if (missing.isEmpty) return '';
     return '还缺：${missing.join('、')}';
   }

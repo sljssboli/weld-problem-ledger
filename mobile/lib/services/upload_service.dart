@@ -120,6 +120,7 @@ class UploadService {
         expectedVersion: rec.serverVersion,
         lineId: rec.lineId,
         stationId: rec.stationId,
+        ownershipId: rec.ownershipId,
         problem: rec.problem,
         analysis: rec.analysis,
         resolution: rec.resolution,
@@ -214,6 +215,7 @@ class UploadService {
     await AppDb.instance.updateRecord(recordId, {
       'line_id': s['lineId'] ?? rec.lineId,
       'station_id': s['stationId'] ?? rec.stationId,
+      'ownership_id': s['ownershipId'] ?? rec.ownershipId,
       'problem': s['problem'] ?? rec.problem,
       'analysis': s['analysis'] ?? rec.analysis,
       'resolution': s['resolution'] ?? rec.resolution,

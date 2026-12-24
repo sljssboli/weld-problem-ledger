@@ -91,6 +91,7 @@ public class Db
         var migrations = new (int Version, string Sql)[]
         {
             (1, MigrationV1),
+            (2, MigrationV2),
         };
 
         foreach (var m in migrations)
@@ -332,6 +333,20 @@ CREATE TABLE IF NOT EXISTS admin_reset_flags (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   reset_at TEXT NOT NULL
 );
+""";
+
+    private const string MigrationV2 = """
+CREATE TABLE IF NOT EXISTS ownership_options (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+ALTER TABLE records ADD COLUMN ownership_id TEXT NOT NULL DEFAULT '';
 """;
 
     public string? GetSetting(string key, SqliteConnection? conn = null)

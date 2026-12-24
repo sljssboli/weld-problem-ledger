@@ -73,6 +73,17 @@ export function RecordDrawer({
         </div>
 
         <div className="field">
+          <label>问题归属 *</label>
+          <select value={row.ownershipId ?? ''} disabled={deleted} onChange={(e) => onChange({ ownershipId: e.target.value })}>
+            <option value="">请选择问题归属</option>
+            {(master?.ownership_options ?? []).filter((o) => o.active).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            {row.ownershipId && !(master?.ownership_options ?? []).some((o) => o.id === row.ownershipId) && (
+              <option value={row.ownershipId}>{row.ownershipName ?? row.ownershipId}（原归属）</option>
+            )}
+          </select>
+        </div>
+
+        <div className="field">
           <label>问题 *（必填，保留换行）</label>
           <textarea value={row.problem} disabled={deleted} onChange={(e) => onChange({ problem: e.target.value })} rows={3} />
         </div>

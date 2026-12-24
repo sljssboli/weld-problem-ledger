@@ -211,6 +211,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     expected_version: r.version,
     line_id: r.lineId,
     station_id: r.stationId,
+    ownership_id: r.ownershipId ?? '',
     problem: r.problem,
     analysis: r.analysis,
     resolution: r.resolution,
@@ -316,6 +317,10 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       valueGetter: (p) => p.data?.stationNameSnapshot ?? p.data?.stationId ?? ''
     },
     {
+      headerName: '问题归属', field: 'ownershipName', width: 100, pinned: 'left', sortable: true,
+      valueGetter: (p) => p.data?.ownershipName ?? (master?.ownership_options ?? []).find((o) => o.id === p.data?.ownershipId)?.name ?? ''
+    },
+    {
       headerName: '问题摘要', field: 'problem', width: 300, flex: 1, minWidth: 180, wrapText: true, autoHeight: false,
       cellRenderer: (p: ICellRendererParams<RecordRow>) => (
         <div className="cell-2line" title={p.data?.problem}>{p.data?.problem}</div>
@@ -357,7 +362,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
         </span>
       )
     }
-  ], [allRows]);
+  ], [allRows, master]);
 
   const defaultColDef = useMemo<ColDef>(() => ({
     sortable: true,

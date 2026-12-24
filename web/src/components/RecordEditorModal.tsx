@@ -19,6 +19,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
   const firstLine = (master?.lines ?? [])[0];
   const [lineId, setLineId] = useState<string>(initial?.lineId ?? firstLine?.id ?? '');
   const [stationId, setStationId] = useState<string>(initial?.stationId ?? (master?.stations ?? []).find((s) => s.lineId === (firstLine?.id ?? ''))?.id ?? '');
+  const [ownershipId, setOwnershipId] = useState<string>(initial?.ownershipId ?? '');
   const [problem, setProblem] = useState(initial?.problem ?? '');
   const [analysis, setAnalysis] = useState(initial?.analysis ?? '');
   const [resolution, setResolution] = useState(initial?.resolution ?? '');
@@ -59,6 +60,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
     setError(null);
     const localErrors: Record<string, string> = {};
     if (!problem.trim()) localErrors.problem = '请填写问题描述';
+    if (!ownershipId) localErrors.ownership_id = '请选择问题归属';
     if (!occurredStart) localErrors.occurred_start = '请填写发生开始时间';
     if (occurredEnd && occurredStart && new Date(occurredEnd).getTime() < new Date(occurredStart).getTime()) {
       localErrors.occurred_end = '发生结束时间不得早于开始时间';
@@ -73,6 +75,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
         expected_version: initial?.version ?? 0,
         line_id: lineId,
         station_id: stationId,
+        ownership_id: ownershipId,
         problem,
         analysis,
         resolution,
@@ -147,6 +150,17 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
           </select>
           {fieldErrors.station_id && <span className="err">{fieldErrors.station_id}</span>}
         </div>
+      </div>
+      <div className="field">
+        <label>问题归属 *</label>
+        <select value={ownershipId} onChange={(e) => setOwnershipId(e.target.value)}>
+          <option value="">请选择问题归属</option>
+          {(master?.ownership_options ?? []).filter((o) => o.active).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          {initial?.ownershipId && initial.ownershipId === ownershipId && !(master?.ownership_options ?? []).some((o) => o.id === ownershipId) && (
+            <option value={ownershipId}>{initial.ownershipName ?? ownershipId}（原归属）</option>
+          )}
+        </select>
+        {fieldErrors.ownership_id && <span className="err">{fieldErrors.ownership_id}</span>}
       </div>
       <div className="field">
         <label>问题 *（必填，保留换行）</label>

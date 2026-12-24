@@ -23,6 +23,17 @@ public class Station
     public string UpdatedAt { get; set; } = "";
 }
 
+public class OwnershipOption
+{
+    public string Id { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool Active { get; set; } = true;
+    public string CreatedAt { get; set; } = "";
+    public string UpdatedAt { get; set; } = "";
+}
+
 public class PhotoDto
 {
     public string Id { get; set; } = "";
@@ -52,6 +63,8 @@ public class RecordRow
     public string StationId { get; set; } = "";
     public string? LineNameSnapshot { get; set; }
     public string? StationNameSnapshot { get; set; }
+    public string OwnershipId { get; set; } = "";
+    public string? OwnershipName { get; set; }
     public string Problem { get; set; } = "";
     public string Analysis { get; set; } = "";
     public string Resolution { get; set; } = "";
@@ -82,6 +95,7 @@ public class RecordInput
     public int ExpectedVersion { get; set; }
     public string LineId { get; set; } = "";
     public string StationId { get; set; } = "";
+    public string OwnershipId { get; set; } = "";
     public string Problem { get; set; } = "";
     public string? Analysis { get; set; }
     public string? Resolution { get; set; }

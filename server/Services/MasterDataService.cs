@@ -30,6 +30,13 @@ public class MasterDataService
         return conn.Query<Shift>("SELECT id,code,name,sort_order AS SortOrder,active FROM shifts ORDER BY sort_order, id").AsList();
     }
 
+    public List<OwnershipOption> GetOwnershipOptions(bool includeInactive = false)
+    {
+        using var conn = _db.Open();
+        return conn.Query<OwnershipOption>(
+            $"SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM ownership_options {(includeInactive ? "" : "WHERE active = 1")} ORDER BY sort_order, id").AsList();
+    }
+
     public List<ShiftRuleSet> GetShiftRuleSets()
     {
         using var conn = _db.Open();
@@ -92,13 +99,27 @@ public class MasterDataService
             // 班次
             foreach (var sh in input.Shifts)
             {
-                var exists = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM shifts WHERE id=@id", new { id = sh.Id }, tx) > 0;
+                var id = sh.Id;
+                var exists = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM shifts WHERE id=@id", new { id }, tx) > 0;
                 if (exists)
                     conn.Execute("UPDATE shifts SET code=@Code,name=@Name,sort_order=@SortOrder,active=@Active WHERE id=@id",
-                        new { sh.Id, sh.Code, sh.Name, sh.SortOrder, Active = sh.Active ? 1 : 0 }, tx);
+                        new { id, sh.Code, sh.Name, sh.SortOrder, Active = sh.Active ? 1 : 0 }, tx);
                 else
-                    conn.Execute("INSERT INTO shifts(id,code,name,sort_order,active) VALUES(@Id,@Code,@Name,@SortOrder,@Active)",
-                        new { sh.Id, sh.Code, sh.Name, sh.SortOrder, Active = sh.Active ? 1 : 0 }, tx);
+                    conn.Execute("INSERT INTO shifts(id,code,name,sort_order,active) VALUES(@id,@Code,@Name,@SortOrder,@Active)",
+                        new { id, sh.Code, sh.Name, sh.SortOrder, Active = sh.Active ? 1 : 0 }, tx);
+            }
+
+            // 问题归属选项
+            foreach (var o in input.OwnershipOptions ?? new())
+            {
+                var id = string.IsNullOrWhiteSpace(o.Id) ? "own-" + Guid.NewGuid().ToString("N")[..12] : o.Id;
+                var exists = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM ownership_options WHERE id=@id", new { id }, tx) > 0;
+                if (exists)
+                    conn.Execute("UPDATE ownership_options SET code=@Code,name=@Name,sort_order=@SortOrder,active=@Active,updated_at=@now WHERE id=@id",
+                        new { id, o.Code, o.Name, o.SortOrder, Active = o.Active ? 1 : 0, now }, tx);
+                else
+                    conn.Execute("INSERT INTO ownership_options(id,code,name,sort_order,active,created_at,updated_at) VALUES(@id,@Code,@Name,@SortOrder,@Active,@now,@now)",
+                        new { id, o.Code, o.Name, o.SortOrder, Active = o.Active ? 1 : 0, now }, tx);
             }
 
             // 班次规则
@@ -111,23 +132,24 @@ public class MasterDataService
                     var err = ShiftRules.Validate(rs, shiftList);
                     if (err != null)
                         throw ApiException.BadRequest(err);
-                    var exists = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM shift_rule_sets WHERE id=@id", new { id = rs.Id }, tx) > 0;
+                    var ruleSetId = rs.Id;
+                    var exists = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM shift_rule_sets WHERE id=@id", new { id = ruleSetId }, tx) > 0;
                     if (exists)
                     {
-                        conn.Execute("UPDATE shift_rule_sets SET name=@Name,effective_from=@EffectiveFrom,effective_to=@EffectiveTo WHERE id=@Id",
-                            new { rs.Id, rs.Name, rs.EffectiveFrom, EffectiveTo = string.IsNullOrWhiteSpace(rs.EffectiveTo) ? null : rs.EffectiveTo }, tx);
-                        conn.Execute("DELETE FROM shift_segments WHERE rule_set_id=@Id", new { rs.Id }, tx);
+                        conn.Execute("UPDATE shift_rule_sets SET name=@Name,effective_from=@EffectiveFrom,effective_to=@EffectiveTo WHERE id=@id",
+                            new { id = ruleSetId, rs.Name, rs.EffectiveFrom, EffectiveTo = string.IsNullOrWhiteSpace(rs.EffectiveTo) ? null : rs.EffectiveTo }, tx);
+                        conn.Execute("DELETE FROM shift_segments WHERE rule_set_id=@id", new { id = ruleSetId }, tx);
                     }
                     else
                     {
-                        conn.Execute("INSERT INTO shift_rule_sets(id,name,effective_from,effective_to,created_at) VALUES(@Id,@Name,@EffectiveFrom,@EffectiveTo,@now)",
-                            new { rs.Id, rs.Name, rs.EffectiveFrom, EffectiveTo = string.IsNullOrWhiteSpace(rs.EffectiveTo) ? null : rs.EffectiveTo, now }, tx);
+                        conn.Execute("INSERT INTO shift_rule_sets(id,name,effective_from,effective_to,created_at) VALUES(@id,@Name,@EffectiveFrom,@EffectiveTo,@now)",
+                            new { id = ruleSetId, rs.Name, rs.EffectiveFrom, EffectiveTo = string.IsNullOrWhiteSpace(rs.EffectiveTo) ? null : rs.EffectiveTo, now }, tx);
                     }
                     foreach (var seg in rs.Segments)
                     {
                         var wraps = seg.StartMinute > seg.EndMinute;
                         conn.Execute("INSERT INTO shift_segments(rule_set_id,shift_id,start_minute,end_minute,wraps) VALUES(@RuleSetId,@ShiftId,@StartMinute,@EndMinute,@wraps)",
-                            new { RuleSetId = rs.Id, seg.ShiftId, seg.StartMinute, seg.EndMinute, wraps = wraps ? 1 : 0 }, tx);
+                            new { RuleSetId = ruleSetId, seg.ShiftId, seg.StartMinute, seg.EndMinute, wraps = wraps ? 1 : 0 }, tx);
                     }
                 }
             }
@@ -145,13 +167,14 @@ public class MasterDataService
         var lines = conn.Query("SELECT * FROM lines ORDER BY sort_order, id", transaction: tx).ToList();
         var stations = conn.Query("SELECT * FROM stations ORDER BY line_id, sort_order, id", transaction: tx).ToList();
         var shifts = conn.Query("SELECT * FROM shifts ORDER BY sort_order, id", transaction: tx).ToList();
+        var ownershipOptions = conn.Query("SELECT * FROM ownership_options ORDER BY sort_order, id", transaction: tx).ToList();
         var ruleSets = conn.Query("SELECT * FROM shift_rule_sets ORDER BY effective_from", transaction: tx).ToList();
         foreach (var rs in ruleSets)
         {
             var id = (string)rs.id;
             rs.segments = conn.Query("SELECT * FROM shift_segments WHERE rule_set_id=@id ORDER BY start_minute", new { id }, tx).ToList();
         }
-        return new { lines, stations, shifts, shift_rule_sets = ruleSets };
+        return new { lines, stations, shifts, ownership_options = ownershipOptions, shift_rule_sets = ruleSets };
     }
 
     private class ShiftRow
@@ -168,5 +191,6 @@ public class MasterDataInput
     public List<Line> Lines { get; set; } = new();
     public List<Station> Stations { get; set; } = new();
     public List<Shift> Shifts { get; set; } = new();
+    public List<OwnershipOption>? OwnershipOptions { get; set; }
     public List<ShiftRuleSet>? ShiftRuleSets { get; set; }
 }

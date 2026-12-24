@@ -80,6 +80,7 @@ class RecordModel {
   String id;
   String lineId;
   String stationId;
+  String ownershipId;
   String problem;
   String analysis;
   String resolution;
@@ -109,6 +110,7 @@ class RecordModel {
     required this.id,
     required this.lineId,
     required this.stationId,
+    this.ownershipId = '',
     required this.problem,
     this.analysis = '',
     this.resolution = '',
@@ -143,6 +145,7 @@ class RecordModel {
         'id': id,
         'line_id': lineId,
         'station_id': stationId,
+        'ownership_id': ownershipId,
         'problem': problem,
         'analysis': analysis,
         'resolution': resolution,
@@ -173,6 +176,7 @@ class RecordModel {
         id: m['id'] as String,
         lineId: (m['line_id'] as String?) ?? '',
         stationId: (m['station_id'] as String?) ?? '',
+        ownershipId: (m['ownership_id'] as String?) ?? '',
         problem: (m['problem'] as String?) ?? '',
         analysis: (m['analysis'] as String?) ?? '',
         resolution: (m['resolution'] as String?) ?? '',
@@ -214,6 +218,7 @@ class RecordUploadPayload {
   final int expectedVersion;
   final String lineId;
   final String stationId;
+  final String ownershipId;
   final String problem;
   final String analysis;
   final String resolution;
@@ -230,6 +235,7 @@ class RecordUploadPayload {
     required this.expectedVersion,
     required this.lineId,
     required this.stationId,
+    this.ownershipId = '',
     required this.problem,
     required this.analysis,
     required this.resolution,
@@ -247,6 +253,7 @@ class RecordUploadPayload {
         'expected_version': expectedVersion,
         'line_id': lineId,
         'station_id': stationId,
+        'ownership_id': ownershipId,
         'problem': problem,
         'analysis': analysis,
         'resolution': resolution,

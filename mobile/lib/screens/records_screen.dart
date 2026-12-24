@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../data/db.dart';
@@ -313,18 +315,22 @@ class _RecordCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(record.problem.isEmpty ? '（问题未填写）' : record.problem, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: Text(record.problem.isEmpty ? '（问题未填写）' : record.problem, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14))),
+                  if (photos.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    _photoThumb(photos.first, photos.length),
+                  ],
+                ],
+              ),
               const SizedBox(height: 6),
               Row(
                 children: [
                   const Icon(Icons.schedule, size: 14, color: Colors.grey),
                   const SizedBox(width: 4),
                   Expanded(child: Text(fmtDateTime(record.occurredStart), style: const TextStyle(fontSize: 12, color: Colors.grey))),
-                  if (photos.isNotEmpty) ...[
-                    const Icon(Icons.photo_outlined, size: 14, color: Colors.grey),
-                    const SizedBox(width: 2),
-                    Text('${photos.length}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                  ],
                 ],
               ),
               if (record.sync == SyncStatus.conflict || (record.lastError != null && record.lastError!.isNotEmpty && record.sync != SyncStatus.synced))
@@ -353,6 +359,46 @@ class _RecordCard extends StatelessWidget {
     final c = PreviewBus.cache;
     if (c == null) return null;
     return '预览：${shiftPreviewLabel(c, r.occurredStart)}';
+  }
+
+  Widget _photoThumb(PhotoMeta ph, int count) {
+    Widget fallback() => Container(
+          width: 64,
+          height: 64,
+          color: const Color(0xFFECEFF1),
+          alignment: Alignment.center,
+          child: const Icon(Icons.photo_outlined, color: Colors.grey),
+        );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Stack(
+        children: [
+          if (ph.filePath.isEmpty)
+            fallback()
+          else
+            Image.file(
+              File(ph.filePath),
+              width: 64,
+              height: 64,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallback(),
+            ),
+          if (count > 1)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: const BoxDecoration(
+                  color: Color(0xB3000000),
+                  borderRadius: BorderRadius.only(topLeft: Radius.circular(4)),
+                ),
+                child: Text('$count', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _tag(String text, Color bg, Color fg) => Container(

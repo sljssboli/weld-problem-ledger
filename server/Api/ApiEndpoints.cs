@@ -78,6 +78,7 @@ public static class ApiEndpoints
                 lines = master.GetLines().Select(l => new { id = l.Id, code = l.Code, name = l.Name }),
                 stations = master.GetStations().Select(s => new { id = s.Id, line_id = s.LineId, code = s.Code, name = s.Name }),
                 shifts = master.GetShifts().Select(s => new { id = s.Id, code = s.Code, name = s.Name }),
+                ownership_options = master.GetOwnershipOptions().Select(o => new { id = o.Id, code = o.Code, name = o.Name }),
                 shift_rule_sets = master.GetShiftRuleSets().Select(rs => new
                 {
                     id = rs.Id, name = rs.Name, effective_from = rs.EffectiveFrom, effective_to = rs.EffectiveTo,
@@ -346,6 +347,7 @@ public static class ApiEndpoints
                 lines = master.GetLines(includeInactive: true),
                 stations = master.GetStations(includeInactive: true),
                 shifts = master.GetShifts(),
+                ownership_options = master.GetOwnershipOptions(includeInactive: true),
                 shift_rule_sets = master.GetShiftRuleSets()
             });
         });
