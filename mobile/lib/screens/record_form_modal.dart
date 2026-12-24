@@ -502,12 +502,21 @@ class _RecordFormPageState extends State<RecordFormPage> {
   Widget _dateTimeTile(DateTime? value, void Function(DateTime) onChanged, {bool allowEmpty = false, String? placeholder}) {
     return InkWell(
       onTap: () async {
-        final base = value ?? DateTime.now();
-        final d = await showDatePicker(context: context, initialDate: base, firstDate: DateTime.now().subtract(const Duration(days: 90)), lastDate: DateTime.now().add(const Duration(days: 1)), locale: const Locale('zh', 'CN'));
+        final now = DateTime.now();
+        final base = value ?? now;
+        final lastDate = DateTime(now.year, now.month, now.day);
+        final firstDate = lastDate.subtract(const Duration(days: 90));
+        final initial = base.isAfter(lastDate) ? lastDate : (base.isBefore(firstDate) ? firstDate : base);
+        final d = await showDatePicker(context: context, initialDate: initial, firstDate: firstDate, lastDate: lastDate, locale: const Locale('zh', 'CN'));
         if (d == null || !mounted) return;
         final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(base));
         if (!mounted) return;
-        final dt = DateTime(d.year, d.month, d.day, t?.hour ?? base.hour, t?.minute ?? base.minute);
+        var dt = DateTime(d.year, d.month, d.day, t?.hour ?? base.hour, t?.minute ?? base.minute);
+        final after = DateTime.now();
+        if (dt.isAfter(after)) {
+          dt = after;
+          _snack('所选时间不能晚于当前时间，已调整为当前时间');
+        }
         onChanged(dt);
       },
       child: Container(

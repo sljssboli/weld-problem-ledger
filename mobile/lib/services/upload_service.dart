@@ -171,12 +171,24 @@ class UploadService {
       }
       final permanent = e.code == 'VALIDATION_ERROR' || e.code == 'CLOCK_SKEW' || e.code == 'PHOTO_MISSING' || e.code == 'PHOTO_HASH_MISMATCH' || e.code == 'PHOTO_TOO_LARGE' || e.code == 'UNAUTHORIZED' || e.code == 'PAIR_CODE_INVALID' || e.code == 'SHIFT_UNCLASSIFIED' || e.code == 'PHOTO_INVALID';
       final statusToSet = permanent ? 'pending' : 'failed';
+      String errMsg = e.message;
+      if (e.code == 'CLOCK_SKEW') {
+        final d = e.details;
+        final fe = d?['field_errors'];
+        final detail = fe is Map ? fe.values.map((v) => '$v').join('；') : '';
+        final serverTime = d?['server_time'];
+        if (detail.isNotEmpty) {
+          errMsg = serverTime == null ? detail : '$detail（服务器时间：$serverTime）';
+        } else if (serverTime != null) {
+          errMsg = '${e.message}（服务器时间：$serverTime）';
+        }
+      }
       await AppDb.instance.updateRecord(rec.id, {
         'sync_status': statusToSet,
-        'last_error': e.message,
+        'last_error': errMsg,
         'retry_count': rec.retryCount + 1,
       });
-      return UploadItemResult(rec.id, 'failed', e.message);
+      return UploadItemResult(rec.id, 'failed', errMsg);
     } catch (e) {
       await AppDb.instance.updateRecord(rec.id, {
         'sync_status': _cancelled ? 'pending' : 'failed',

@@ -185,12 +185,16 @@ public class RecordsService
         var validation = RecordValidator.Validate(input, now, finalPhotos.Count, _settings.MinHistoricalDays);
         if (!validation.IsValid)
         {
-            var isSkew = validation.FieldErrors.Keys.Any(k => k is "occurred_start" or "occurred_end")
-                         && RecordValidator.IsClockSkew(input.OccurredStart, now) || (validation.FieldErrors.TryGetValue("occurred_end", out var em) && em.Contains("晚于服务器当前时间"));
-            if (isSkew)
+            var startSkew = validation.FieldErrors.ContainsKey("occurred_start") && RecordValidator.IsClockSkew(input.OccurredStart, now);
+            var endSkew = validation.FieldErrors.TryGetValue("occurred_end", out var endErr) && endErr.Contains("晚于服务器当前时间");
+            if (startSkew || endSkew)
             {
-                var skew = TimeUtil.TryParseIso(input.OccurredStart, out var s) ? (s - now).TotalSeconds : 0;
-                throw new ApiException(400, ErrorCodes.ClockSkew, "手机时间晚于服务器时间，请校准手机时钟。", new()
+                var offending = endSkew ? input.OccurredEnd : input.OccurredStart;
+                var skew = TimeUtil.TryParseIso(offending, out var s) ? (s - now).TotalSeconds : 0;
+                var fieldName = endSkew ? "发生结束时间" : "发生开始时间";
+                var hint = endSkew ? "请重新选择结束时间或校准手机时钟" : "请重新选择开始时间或校准手机时钟";
+                throw new ApiException(400, ErrorCodes.ClockSkew,
+                    $"{fieldName}晚于服务器当前时间（快约 {Math.Round(skew)} 秒，允许 2 分钟误差），{hint}。", new()
                 {
                     ["skew_seconds"] = Math.Round(skew),
                     ["server_time"] = TimeUtil.ServerLocalIso(now),
