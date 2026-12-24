@@ -12,7 +12,7 @@ import '../services/network_info.dart';
 import '../services/scan_service.dart';
 import '../services/upload_service.dart';
 
-const String appVersion = '1.0.5';
+const String appVersion = '1.0.6';
 
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});
@@ -46,18 +46,19 @@ class _ServerScreenState extends State<ServerScreen> {
   String? _lastSync;
   String? _serverName;
   int _configVersion = 0;
-  String? _timeSkewNote;
 
   @override
   void initState() {
     super.initState();
     ServerScanService.instance.progress.addListener(_onScanProgress);
+    AppDb.instance.changes.addListener(_onDataChanged);
     _init();
   }
 
   @override
   void dispose() {
     ServerScanService.instance.progress.removeListener(_onScanProgress);
+    AppDb.instance.changes.removeListener(_onDataChanged);
     _portCtrl.dispose();
     _manualIpCtrl.dispose();
     _manualPortCtrl.dispose();
@@ -68,6 +69,10 @@ class _ServerScreenState extends State<ServerScreen> {
 
   void _onScanProgress() {
     if (mounted) setState(() => _scanProgress = ServerScanService.instance.progress.value);
+  }
+
+  void _onDataChanged() {
+    _refreshPending();
   }
 
   Future<void> _init() async {
@@ -227,14 +232,6 @@ class _ServerScreenState extends State<ServerScreen> {
       cfg.configVersion = bootVersion;
       await ConfigRepository.instance.saveConfig(cfg);
       await PreviewConfig.reload();
-      // 时间偏差提示（> 2 分钟）
-      final serverTimeStr = boot['server_time'] as String?;
-      final serverTime = parseIso(serverTimeStr);
-      String? skewNote;
-      if (serverTime != null) {
-        final diff = DateTime.now().difference(serverTime).inSeconds.abs();
-        if (diff > 120) skewNote = '手机时间与服务器时间相差约 $diff 秒，请检查手机时间设置（不自动改写问题发生时间）。';
-      }
       if (!mounted) return;
       setState(() {
         _pairing = false;
@@ -243,7 +240,6 @@ class _ServerScreenState extends State<ServerScreen> {
         _pairTarget = null;
         _serverName = cfg.serverName;
         _configVersion = bootVersion;
-        _timeSkewNote = skewNote;
         _pairCodeCtrl.clear();
         _pairError = null;
       });
@@ -275,6 +271,8 @@ class _ServerScreenState extends State<ServerScreen> {
       final conflict = results.where((r) => r.status == 'conflict').length;
       final failed = results.where((r) => r.status == 'failed').length;
       _snack('上传完成：成功 $ok，冲突 $conflict，失败 $failed');
+    } else {
+      _snack('没有待上传记录');
     }
   }
 
@@ -373,7 +371,6 @@ class _ServerScreenState extends State<ServerScreen> {
                     _kv('证书指纹', (cfg['cert_fingerprint'] as String? ?? '').length >= 16 ? (cfg['cert_fingerprint'] as String).substring(0, 16).toUpperCase() : '—'),
                     _kv('主数据版本', 'v$_configVersion'),
                     _kv('上次同步', _lastSync == null ? '从未' : fmtDateTime(parseIso(_lastSync))),
-                    if (_timeSkewNote != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_timeSkewNote!, style: const TextStyle(color: Color(0xFFB45309), fontSize: 12))),
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       onPressed: _runUpload,
@@ -385,15 +382,7 @@ class _ServerScreenState extends State<ServerScreen> {
                       onPressed: () async {
                         try {
                           final p = await ApiClient.instance.presence();
-                          final sk = p['server_time'] as String?;
-                          final st = parseIso(sk);
-                          String note = '服务器在线，主数据版本 v${p['config_version']}，服务器时间 ${p['server_time']}';
-                          if (st != null) {
-                            final diff = DateTime.now().difference(st).inSeconds.abs();
-                            if (diff > 120) note += '；时间相差约 $diff 秒，请检查手机时间';
-                          }
-                          if (mounted) setState(() { _timeSkewNote = note.contains('相差') ? note.substring(note.lastIndexOf('；') + 1) : null; });
-                          _snack(note);
+                          _snack('服务器在线，主数据版本 v${p['config_version']}，服务器时间 ${p['server_time']}');
                         } catch (e) {
                           _snack('无法连接服务器：$e');
                         }
@@ -571,7 +560,10 @@ class _UploadTaskPageState extends State<UploadTaskPage> {
                 label: Text(_cancelled ? '正在取消…' : '取消上传'),
               ),
             ] else
-              Text('上传完成', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(_results.isEmpty ? '没有待上传记录' : '上传完成', style: TextStyle(fontWeight: _results.isEmpty ? FontWeight.w500 : FontWeight.w700, fontSize: 16)),
+              ),
             const SizedBox(height: 10),
             Expanded(
               child: ListView(children: _results.map((r) {

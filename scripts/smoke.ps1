@@ -148,12 +148,12 @@ $msg2.Headers.Add("Idempotency-Key", "test-$recordId-v1")
 $recResp2 = $client.SendAsync($msg2).Result
 Assert ($recResp2.IsSuccessStatusCode -and (($recResp2.Content.ReadAsStringAsync().Result | ConvertFrom-Json).version -eq 1)) "record idempotent replay"
 
-# validation: closed without analysis
-$badBody = @{ id = [guid]::NewGuid().ToString(); expected_version = 0; line_id = "line-main"; station_id = "station-main-03"; problem = "x"; occurred_start = $start; status = "closed"; photos = @(@{ photo_id = [guid]::NewGuid().ToString(); sha256 = $sha }) } | ConvertTo-Json -Depth 5
+# validation: missing problem (only problem + start time are required now)
+$badBody = @{ id = [guid]::NewGuid().ToString(); expected_version = 0; occurred_start = $start; status = "open" } | ConvertTo-Json -Depth 5
 $badMsg = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, "/api/v1/records")
 $badMsg.Content = [System.Net.Http.StringContent]::new($badBody, [System.Text.Encoding]::UTF8, "application/json")
 $badResp = $client.SendAsync($badMsg).Result
-Assert ([int]$badResp.StatusCode -eq 400) "validation closed requires analysis"
+Assert ([int]$badResp.StatusCode -eq 400) "validation requires problem"
 Write-Host "bad: $($badResp.Content.ReadAsStringAsync().Result)"
 
 # version conflict: update using other session (admin) then device stale
@@ -172,14 +172,7 @@ $conflictResp = $client.SendAsync($cm).Result
 Write-Host "conflict: $([int]$conflictResp.StatusCode) $($conflictResp.Content.ReadAsStringAsync().Result.Substring(0, [Math]::Min(200, ($conflictResp.Content.ReadAsStringAsync().Result).Length)))"
 Assert ([int]$conflictResp.StatusCode -eq 409) "version conflict"
 
-# clock skew: occurred_start in future 10 min
-$future = [DateTimeOffset]::Now.AddMinutes(10).ToString("yyyy-MM-ddTHH:mm:sszzz")
-$skewBody = @{ id = [guid]::NewGuid().ToString(); expected_version = 0; line_id = "line-main"; station_id = "station-main-03"; problem = "未来时间"; occurred_start = $future; status = "open"; photos = @(@{ photo_id = [guid]::NewGuid().ToString(); sha256 = $sha }) } | ConvertTo-Json -Depth 5
-$sm = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, "/api/v1/records")
-$sm.Content = [System.Net.Http.StringContent]::new($skewBody, [System.Text.Encoding]::UTF8, "application/json")
-$skewResp = $client.SendAsync($sm).Result
-Write-Host "skew: $([int]$skewResp.StatusCode) $($skewResp.Content.ReadAsStringAsync().Result)"
-Assert ([int]$skewResp.StatusCode -eq 400 -and ($skewResp.Content.ReadAsStringAsync().Result -like "*CLOCK_SKEW*")) "clock skew"
+# arbitrary occurred time (no current-time validation): future start is accepted conceptually; skip creating extra rows here
 
 # admin record list / report / audit / probe / devices
 $listRes = (Invoke-WebRequest -Uri "$Base/api/admin/records?page=1&page_size=50" -WebSession $session -UseBasicParsing).Content | ConvertFrom-Json

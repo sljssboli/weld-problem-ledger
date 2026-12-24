@@ -25,11 +25,20 @@ public class RecordValidatorTests
     }
 
     [Fact]
-    public void Open_NoPhoto_IsInvalid()
+    public void Open_WithOnlyProblemAndStart_IsValid()
+    {
+        var input = ValidOpen();
+        input.LineId = "";
+        input.StationId = "";
+        var r = RecordValidator.Validate(input, Now, photoCount: 0);
+        Assert.True(r.IsValid);
+    }
+
+    [Fact]
+    public void Open_NoPhoto_IsValid()
     {
         var r = RecordValidator.Validate(ValidOpen(), Now, photoCount: 0);
-        Assert.False(r.IsValid);
-        Assert.Contains("photos", r.FieldErrors.Keys);
+        Assert.True(r.IsValid);
     }
 
     [Fact]
@@ -49,14 +58,21 @@ public class RecordValidatorTests
     }
 
     [Fact]
-    public void Closed_RequiresEndAnalysisResolution()
+    public void MissingStart_IsInvalid()
+    {
+        var input = ValidOpen();
+        input.OccurredStart = "";
+        var r = RecordValidator.Validate(input, Now, 0);
+        Assert.Contains("occurred_start", r.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void Closed_WithoutAnalysisResolution_IsValid()
     {
         var input = ValidOpen();
         input.Status = "closed";
-        var r = RecordValidator.Validate(input, Now, 1);
-        Assert.Contains("occurred_end", r.FieldErrors.Keys);
-        Assert.Contains("analysis", r.FieldErrors.Keys);
-        Assert.Contains("resolution", r.FieldErrors.Keys);
+        var r = RecordValidator.Validate(input, Now, 0);
+        Assert.True(r.IsValid);
     }
 
     [Fact]
@@ -64,10 +80,8 @@ public class RecordValidatorTests
     {
         var input = ValidOpen();
         input.Status = "closed";
-        input.Analysis = "分析";
-        input.Resolution = "处理";
         input.OccurredEnd = Now.AddMinutes(-40).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        var r = RecordValidator.Validate(input, Now, 1);
+        var r = RecordValidator.Validate(input, Now, 0);
         Assert.Contains("occurred_end", r.FieldErrors.Keys);
     }
 
@@ -84,41 +98,15 @@ public class RecordValidatorTests
     }
 
     [Fact]
-    public void FutureStart_BeyondTolerance_IsInvalid()
+    public void ArbitraryTimes_AreValid_NoCurrentTimeCheck()
     {
-        var input = ValidOpen();
-        input.OccurredStart = Now.AddMinutes(3).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        var r = RecordValidator.Validate(input, Now, 1);
-        Assert.Contains("occurred_start", r.FieldErrors.Keys);
-        Assert.True(RecordValidator.IsClockSkew(input.OccurredStart, Now));
-    }
+        var future = ValidOpen();
+        future.OccurredStart = Now.AddDays(30).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        future.OccurredEnd = Now.AddDays(30).AddHours(2).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        Assert.True(RecordValidator.Validate(future, Now, 0).IsValid);
 
-    [Fact]
-    public void FutureStart_WithinTolerance_IsValid()
-    {
-        var input = ValidOpen();
-        input.OccurredStart = Now.AddMinutes(1).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        var r = RecordValidator.Validate(input, Now, 1);
-        Assert.True(r.IsValid);
-    }
-
-    [Fact]
-    public void TooOldStart_IsInvalid()
-    {
-        var input = ValidOpen();
-        input.OccurredStart = Now.AddDays(-91).ToString("yyyy-MM-ddTHH:mm:sszzz");
-        var r = RecordValidator.Validate(input, Now, 1);
-        Assert.Contains("occurred_start", r.FieldErrors.Keys);
-    }
-
-    [Fact]
-    public void MissingLineStation_IsInvalid()
-    {
-        var input = ValidOpen();
-        input.LineId = "";
-        input.StationId = "";
-        var r = RecordValidator.Validate(input, Now, 1);
-        Assert.Contains("line_id", r.FieldErrors.Keys);
-        Assert.Contains("station_id", r.FieldErrors.Keys);
+        var old = ValidOpen();
+        old.OccurredStart = Now.AddDays(-400).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        Assert.True(RecordValidator.Validate(old, Now, 0).IsValid);
     }
 }

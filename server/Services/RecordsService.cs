@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using ProblemLedger.Server.Domain;
@@ -153,13 +153,21 @@ public class RecordsService
             }
         }
 
-        // 主数据校验
-        var line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
-        var station = conn.QueryFirstOrDefault<Station>("SELECT id,line_id AS LineId,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM stations WHERE id=@id AND active=1", new { id = input.StationId }, tx);
+        // 主数据校验（线体/工位为可选字段，填写时校验有效性）
+        Line? line = null;
+        Station? station = null;
         var fieldErrors = new Dictionary<string, string>();
-        if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
-        if (station == null) fieldErrors["station_id"] = "工位不存在或已停用。";
-        else if (line != null && station.LineId != line.Id) fieldErrors["station_id"] = "所选工位不属于所选线体。";
+        if (!string.IsNullOrWhiteSpace(input.LineId))
+        {
+            line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
+            if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
+        }
+        if (!string.IsNullOrWhiteSpace(input.StationId))
+        {
+            station = conn.QueryFirstOrDefault<Station>("SELECT id,line_id AS LineId,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM stations WHERE id=@id AND active=1", new { id = input.StationId }, tx);
+            if (station == null) fieldErrors["station_id"] = "工位不存在或已停用。";
+            else if (line != null && station.LineId != line.Id) fieldErrors["station_id"] = "所选工位不属于所选线体。";
+        }
         if (fieldErrors.Count > 0)
             throw ApiException.BadRequest(fieldErrors.First().Value, fieldErrors.ToDictionary(k => k.Key, v => (object?)v.Value));
 
@@ -185,22 +193,6 @@ public class RecordsService
         var validation = RecordValidator.Validate(input, now, finalPhotos.Count, _settings.MinHistoricalDays);
         if (!validation.IsValid)
         {
-            var startSkew = validation.FieldErrors.ContainsKey("occurred_start") && RecordValidator.IsClockSkew(input.OccurredStart, now);
-            var endSkew = validation.FieldErrors.TryGetValue("occurred_end", out var endErr) && endErr.Contains("晚于服务器当前时间");
-            if (startSkew || endSkew)
-            {
-                var offending = endSkew ? input.OccurredEnd : input.OccurredStart;
-                var skew = TimeUtil.TryParseIso(offending, out var s) ? (s - now).TotalSeconds : 0;
-                var fieldName = endSkew ? "发生结束时间" : "发生开始时间";
-                var hint = endSkew ? "请重新选择结束时间或校准手机时钟" : "请重新选择开始时间或校准手机时钟";
-                throw new ApiException(400, ErrorCodes.ClockSkew,
-                    $"{fieldName}晚于服务器当前时间（快约 {Math.Round(skew)} 秒，允许 2 分钟误差），{hint}。", new()
-                {
-                    ["skew_seconds"] = Math.Round(skew),
-                    ["server_time"] = TimeUtil.ServerLocalIso(now),
-                    ["field_errors"] = validation.FieldErrors.ToDictionary(k => k.Key, v => (object?)v.Value)
-                });
-            }
             throw ApiException.BadRequest(validation.FirstErrorMessage ?? "字段校验失败。",
                 validation.FieldErrors.ToDictionary(k => k.Key, v => (object?)v.Value));
         }
@@ -260,7 +252,7 @@ public class RecordsService
                 new
                 {
                     input.Id, businessDate, shiftId, ruleSetId, input.LineId, input.StationId,
-                    LineName = line!.Name, StationName = station!.Name,
+                    LineName = line?.Name ?? "", StationName = station?.Name ?? "",
                     Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
                     input.Status, input.OperatorLabel, DeviceId = device?.Id, Source = source,
@@ -281,7 +273,7 @@ public class RecordsService
                 new
                 {
                     input.Id, businessDate, shiftId, ruleSetId, input.LineId, input.StationId,
-                    LineName = line!.Name, StationName = station!.Name,
+                    LineName = line?.Name ?? "", StationName = station?.Name ?? "",
                     Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
                     input.Status, OperatorLabel = input.OperatorLabel ?? existing.OperatorLabel,

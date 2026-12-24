@@ -188,38 +188,17 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   // ---------- 校验与保存 ----------
 
-  Map<String, String> _validate({required bool requireComplete}) {
+  /// 仅“问题描述”和“发生开始时间”必填；其余字段均为可选。时间不校验当前时间，可任意修改。
+  Map<String, String> _validate() {
     final errs = <String, String>{};
-    if (_lineId.isEmpty) errs['line_id'] = '请选择线体';
-    if (_stationId.isEmpty) errs['station_id'] = '请选择工位';
     if (_problemCtrl.text.trim().isEmpty) errs['problem'] = '请填写问题描述';
     if (_occurredEnd != null && _occurredEnd!.isBefore(_occurredStart)) errs['occurred_end'] = '结束时间不得早于开始时间';
-    if (requireComplete) {
-      if (_photos.isEmpty) errs['photos'] = '至少需要 1 张照片';
-      if (_status == RecordStatus.closed || requireComplete && _status == RecordStatus.open) {
-        // open 的最低条件：线体、工位、问题、开始时间、至少 1 张照片
-      }
-      if (_status == RecordStatus.closed) {
-        if (_occurredEnd == null) errs['occurred_end'] = '标记为已完成时必须填写发生结束时间';
-        if (_analysisCtrl.text.trim().isEmpty) errs['analysis'] = '标记为已完成时必须填写简单分析';
-        if (_resolutionCtrl.text.trim().isEmpty) errs['resolution'] = '标记为已完成时必须填写处理过程与解决方式';
-      }
-    }
     return errs;
   }
 
   Future<void> _save({required bool submitUpload, required bool markClosed}) async {
     if (_busy) return;
-    final errs = _validate(requireComplete: markClosed || submitUpload);
-    if (submitUpload && _photos.isEmpty && !errs.containsKey('photos') && _status != RecordStatus.closed) {
-      errs['photos'] = '至少需要 1 张照片才能提交上传';
-    }
-    if (markClosed) {
-      if (_occurredEnd == null) errs['occurred_end'] = '标记为已完成时必须填写发生结束时间';
-      if (_analysisCtrl.text.trim().isEmpty) errs['analysis'] = '标记为已完成时必须填写简单分析';
-      if (_resolutionCtrl.text.trim().isEmpty) errs['resolution'] = '标记为已完成时必须填写处理过程与解决方式';
-      if (_photos.isEmpty) errs['photos'] = '至少需要 1 张照片';
-    }
+    final errs = _validate();
     if (errs.isNotEmpty) {
       setState(() { _fieldErrors = errs; _error = '请修正标红的字段：${errs.values.first}'; });
       return;
@@ -352,7 +331,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
                 decoration: BoxDecoration(color: const Color(0xFFFFF7E6), borderRadius: BorderRadius.circular(6)),
                 child: const Text('尚未缓存线体/工位主数据：请先在“服务器”页完成首次配对（需要服务端在线），之后即可完全离线记录。', style: TextStyle(fontSize: 12, color: Color(0xFF92400E))),
               ),
-            const Text('线体 *', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            const Text('线体', style: TextStyle(fontSize: 12, color: Colors.grey)),
             DropdownButtonFormField<String>(
               key: ValueKey('line-$_lineId-${_lines.length}'),
               initialValue: _lines.any((l) => l['id'] == _lineId) ? _lineId : null,
@@ -369,7 +348,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             ),
             if (_fieldErrors['line_id'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['line_id']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
-            const Text('工位 *', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            const Text('工位', style: TextStyle(fontSize: 12, color: Colors.grey)),
             DropdownButtonFormField<String>(
               key: ValueKey('station-$_stationId-${_lineStations.length}'),
               initialValue: _lineStations.any((s) => s['id'] == _stationId) ? _stationId : null,
@@ -391,7 +370,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             ),
             if (_fieldErrors['problem'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['problem']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
-            const Text('简单分析（标记已完成时必填）', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            const Text('简单分析', style: TextStyle(fontSize: 12, color: Colors.grey)),
             TextField(
               controller: _analysisCtrl,
               maxLines: 3,
@@ -406,7 +385,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             const SizedBox(height: 6),
             Row(
               children: [
-                const Text('发生结束时间（进行中可留空）', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const Text('发生结束时间（可留空，之后可补齐）', style: TextStyle(fontSize: 12, color: Colors.grey)),
                 const Spacer(),
                 if (_occurredEnd != null) TextButton(onPressed: () => setState(() => _occurredEnd = null), child: const Text('清空')),
               ],
@@ -426,7 +405,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
               ]),
             ),
             const SizedBox(height: 10),
-            const Text('处理过程与解决方式（标记已完成时必填）', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            const Text('处理过程与解决方式', style: TextStyle(fontSize: 12, color: Colors.grey)),
             TextField(
               controller: _resolutionCtrl,
               maxLines: 3,
@@ -438,7 +417,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             const SizedBox(height: 14),
             // 照片区（表单中部）
             Row(children: [
-              Text('照片（${_photos.length}/4）*', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              Text('照片（${_photos.length}/4）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               const Spacer(),
               TextButton.icon(
                 onPressed: _busy || _photos.length >= 4 ? null : _takePhoto,
@@ -448,7 +427,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             ]),
             if (_fieldErrors['photos'] != null) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(_fieldErrors['photos']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             if (_photos.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('至少拍 1 张现场照片才能提交上传或标记完成', style: TextStyle(fontSize: 12, color: Colors.grey)))
+              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('照片为选填项，可拍摄现场照片（最多 4 张）', style: TextStyle(fontSize: 12, color: Colors.grey)))
             else
               Wrap(spacing: 8, runSpacing: 8, children: _photos.map((ph) => _PhotoThumb(photo: ph, onRemove: _photos.isNotEmpty ? () => _removePhoto(ph) : null, onTap: () => _previewPhoto(ph))).toList()),
             const SizedBox(height: 10),
@@ -488,13 +467,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   String _missingText() {
     final missing = <String>[];
-    if (_lineId.isEmpty) missing.add('线体');
-    if (_stationId.isEmpty) missing.add('工位');
     if (_problemCtrl.text.trim().isEmpty) missing.add('问题');
-    if (_photos.isEmpty) missing.add('至少 1 张照片');
-    if (_status == RecordStatus.closed || _analysisCtrl.text.trim().isNotEmpty && _occurredEnd != null) {
-      // no-op
-    }
     if (missing.isEmpty) return '';
     return '还缺：${missing.join('、')}';
   }
@@ -502,21 +475,18 @@ class _RecordFormPageState extends State<RecordFormPage> {
   Widget _dateTimeTile(DateTime? value, void Function(DateTime) onChanged, {bool allowEmpty = false, String? placeholder}) {
     return InkWell(
       onTap: () async {
-        final now = DateTime.now();
-        final base = value ?? now;
-        final lastDate = DateTime(now.year, now.month, now.day);
-        final firstDate = lastDate.subtract(const Duration(days: 90));
-        final initial = base.isAfter(lastDate) ? lastDate : (base.isBefore(firstDate) ? firstDate : base);
-        final d = await showDatePicker(context: context, initialDate: initial, firstDate: firstDate, lastDate: lastDate, locale: const Locale('zh', 'CN'));
+        final base = value ?? DateTime.now();
+        final d = await showDatePicker(
+          context: context,
+          initialDate: base,
+          firstDate: DateTime(2000, 1, 1),
+          lastDate: DateTime(2100, 12, 31),
+          locale: const Locale('zh', 'CN'),
+        );
         if (d == null || !mounted) return;
         final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(base));
         if (!mounted) return;
-        var dt = DateTime(d.year, d.month, d.day, t?.hour ?? base.hour, t?.minute ?? base.minute);
-        final after = DateTime.now();
-        if (dt.isAfter(after)) {
-          dt = after;
-          _snack('所选时间不能晚于当前时间，已调整为当前时间');
-        }
+        final dt = DateTime(d.year, d.month, d.day, t?.hour ?? base.hour, t?.minute ?? base.minute);
         onChanged(dt);
       },
       child: Container(

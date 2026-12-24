@@ -58,15 +58,10 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
   const submit = async () => {
     setError(null);
     const localErrors: Record<string, string> = {};
-    if (!lineId) localErrors.line_id = '请选择线体';
-    if (!stationId) localErrors.station_id = '请选择工位';
     if (!problem.trim()) localErrors.problem = '请填写问题描述';
     if (!occurredStart) localErrors.occurred_start = '请填写发生开始时间';
-    if (photos.length < 1) localErrors.photos = '至少需要 1 张照片';
-    if (status === 'closed') {
-      if (!occurredEnd) localErrors.occurred_end = '标记为已完成时必须填写发生结束时间';
-      if (!analysis.trim()) localErrors.analysis = '标记为已完成时必须填写简单分析';
-      if (!resolution.trim()) localErrors.resolution = '标记为已完成时必须填写处理过程与解决方式';
+    if (occurredEnd && occurredStart && new Date(occurredEnd).getTime() < new Date(occurredStart).getTime()) {
+      localErrors.occurred_end = '发生结束时间不得早于开始时间';
     }
     setFieldErrors(localErrors);
     if (Object.keys(localErrors).length > 0) { setError('请修正标红的字段后再保存。'); return; }
@@ -131,7 +126,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
       {initial?.classificationOverridden && <div className="notice info">该记录已人工重新归类（{initial.businessDate} / {initial.shiftName}），修改发生开始时间会清除覆盖标记并重新计算。</div>}
       <div className="field-row">
         <div className="field">
-          <label>线体 *</label>
+          <label>线体</label>
           <select value={lineId} onChange={(e) => {
             const next = e.target.value;
             setLineId(next);
@@ -144,7 +139,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
           {fieldErrors.line_id && <span className="err">{fieldErrors.line_id}</span>}
         </div>
         <div className="field">
-          <label>工位 *</label>
+          <label>工位</label>
           <select value={stationId} onChange={(e) => setStationId(e.target.value)}>
             <option value="">请选择工位</option>
             {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -165,7 +160,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
           {fieldErrors.occurred_start && <span className="err">{fieldErrors.occurred_start}</span>}
         </div>
         <div className="field">
-          <label>发生结束时间（进行中可留空）</label>
+          <label>发生结束时间（可留空，之后可补齐）</label>
           <input type="datetime-local" value={occurredEnd} onChange={(e) => setOccurredEnd(e.target.value)} />
           {fieldErrors.occurred_end && <span className="err">{fieldErrors.occurred_end}</span>}
         </div>
@@ -184,17 +179,17 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
         </div>
       </div>
       <div className="field">
-        <label>简单分析 {status === 'closed' ? '*' : '（标记已完成时必填）'}</label>
+        <label>简单分析</label>
         <textarea value={analysis} onChange={(e) => setAnalysis(e.target.value)} rows={3} />
         {fieldErrors.analysis && <span className="err">{fieldErrors.analysis}</span>}
       </div>
       <div className="field">
-        <label>处理过程与解决方式 {status === 'closed' ? '*' : '（标记已完成时必填）'}</label>
+        <label>处理过程与解决方式</label>
         <textarea value={resolution} onChange={(e) => setResolution(e.target.value)} rows={3} />
         {fieldErrors.resolution && <span className="err">{fieldErrors.resolution}</span>}
       </div>
       <div className="field">
-        <label>照片 *（1–4 张；至少 1 张才能保存）</label>
+        <label>照片（选填，最多 4 张）</label>
         <div className="thumbs">
           {photos.map((p, i) => (
             <div className="thumb" key={p.photo_id}>
