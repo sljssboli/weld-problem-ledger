@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 ## 必须保持的行为约定（改代码前先看）
 
 - **记录校验**：`工位 station_id`（自由文本，≤100 字）、`问题描述 problem`、`发生开始时间 occurred_start` 必填；线体、简单分析、处理过程、照片、结束时间选填；**时间不按“当前时间”校验**（开始/结束可任意修改），仅结束时间不得早于开始时间；每条最多 4 张照片。
-- **问题归属**（`ownership_id`）：选项来自主数据 `ownership_options`（PC 端“主数据配置”维护）；手机端/PC 端表单在已配置选项时为必选；记录接口返回 `ownershipId` / `ownershipName`。
+- **问题归属**（`ownership_id`）：选项来自主数据 `ownership_options`（PC 端“主数据配置”维护）；手机端/PC 端表单在已配置选项时为必选；记录接口返回 `ownershipId` / `ownershipName`。**历史兼容**：记录原有的归属选项被停用/删除、或历史记录本身无归属时，编辑其他字段（如改状态）不得被归属校验拦截——服务端对“与库中现值相同的 `ownership_id`/`line_id`”跳过启用校验并保留原值与快照，前端仅在“清空已有归属”或新建记录时强制选择。
 - **主数据**：线体 / 工位（历史兼容）/ 班次 / 班次规则 / 问题归属；`config_version` 递增后手机端 presence/上传时自动重新 `bootstrap`。`/api/v1/bootstrap` 与 `/api/v1/*` JSON 统一 **snake_case**（`ApiEndpoints.JsonOpts` 为 SnakeCaseLower+大小写不敏感读取），mobile 侧有 `normalizeMasterData` 兜底。
 - **时间与班次**：`occurred_start` 由服务端按 `shift_rule_sets`（按生效日期匹配、覆盖 24h、不重叠）计算 `business_date`/`shift`；跨零点后半段归前一天。
 - **同步模型**：照片先 `PUT /api/v1/photos/{sha256}`（内容寻址幂等），再 `POST /api/v1/records`（`expected_version` 乐观锁 + `Idempotency-Key`；冲突返回 409 `VERSION_CONFLICT`）。手机端联网动作全部由用户点击触发，无后台自动同步。

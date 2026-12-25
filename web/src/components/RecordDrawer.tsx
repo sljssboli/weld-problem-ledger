@@ -71,7 +71,7 @@ export function RecordDrawer({
             <option value="">请选择问题归属</option>
             {(master?.ownership_options ?? []).filter((o) => o.active).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             {row.ownershipId && !(master?.ownership_options ?? []).some((o) => o.id === row.ownershipId) && (
-              <option value={row.ownershipId}>{row.ownershipName ?? row.ownershipId}（原归属）</option>
+              <option value={row.ownershipId}>{row.ownershipName ? `${row.ownershipName}（原归属）` : '原归属（已停用/删除）'}</option>
             )}
           </select>
         </div>

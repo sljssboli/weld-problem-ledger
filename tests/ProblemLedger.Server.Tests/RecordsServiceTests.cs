@@ -63,6 +63,15 @@ public class RecordsServiceTests : IDisposable
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 
+    private void Exec(string sql, params (string Name, object Value)[] args)
+    {
+        using var conn = _db.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var a in args) cmd.Parameters.AddWithValue(a.Name, a.Value);
+        cmd.ExecuteNonQuery();
+    }
+
     [Fact]
     public void Create_SnapshotsLineNameAndOwnership()
     {
@@ -126,6 +135,78 @@ public class RecordsServiceTests : IDisposable
         Assert.Equal("", row.OwnershipId);
         Assert.Equal("", row.Analysis);
         Assert.Equal("", row.Resolution);
+    }
+
+    [Fact]
+    public void Update_WithUnchangedOwnershipWhoseOptionWasDeleted_AllowsStatusChange()
+    {
+        var id = Guid.NewGuid().ToString();
+        _records.SaveFromAdmin(NewInput(id), "admin");
+        Exec("DELETE FROM ownership_options WHERE id='own-tooling'");
+
+        var update = NewInput(id);
+        update.ExpectedVersion = 1;
+        update.Status = "closed";
+        update.Problem = "状态改为关闭";
+        var row = _records.SaveFromAdmin(update, "admin");
+
+        Assert.Equal("closed", row.Status);
+        Assert.Equal("own-tooling", row.OwnershipId);
+        Assert.Equal(2, row.Version);
+    }
+
+    [Fact]
+    public void Update_WithUnchangedLineThatWasDeactivated_KeepsLineSnapshot()
+    {
+        var id = Guid.NewGuid().ToString();
+        _records.SaveFromAdmin(NewInput(id), "admin");
+        Exec("UPDATE lines SET active=0 WHERE id='line-main'");
+
+        var update = NewInput(id);
+        update.ExpectedVersion = 1;
+        update.Status = "closed";
+        var row = _records.SaveFromAdmin(update, "admin");
+
+        Assert.Equal("closed", row.Status);
+        Assert.Equal("line-main", row.LineId);
+        Assert.Equal("主线", row.LineNameSnapshot);
+    }
+
+    [Fact]
+    public void Update_WithChangedOwnershipToDeletedOption_IsRejected()
+    {
+        var id = Guid.NewGuid().ToString();
+        var input = NewInput(id);
+        input.OwnershipId = "own-material";
+        _records.SaveFromAdmin(input, "admin");
+        Exec("DELETE FROM ownership_options WHERE id='own-tooling'");
+
+        var update = NewInput(id);
+        update.ExpectedVersion = 1;
+        update.OwnershipId = "own-tooling";
+        var ex = Assert.Throws<ApiException>(() => _records.SaveFromAdmin(update, "admin"));
+        Assert.Equal(400, ex.StatusCode);
+        Assert.Equal(ErrorCodes.ValidationError, ex.Code);
+        Assert.Equal("own-material", _records.GetById(id)!.OwnershipId);
+    }
+
+    [Fact]
+    public void Update_LegacyRecordWithoutOwnership_StatusChangeSucceeds()
+    {
+        var id = Guid.NewGuid().ToString();
+        var input = NewInput(id);
+        input.OwnershipId = "";
+        _records.SaveFromAdmin(input, "admin");
+
+        var update = NewInput(id);
+        update.ExpectedVersion = 1;
+        update.OwnershipId = "";
+        update.Status = "closed";
+        var row = _records.SaveFromAdmin(update, "admin");
+
+        Assert.Equal("closed", row.Status);
+        Assert.Equal("", row.OwnershipId);
+        Assert.Equal(2, row.Version);
     }
 
     [Fact]

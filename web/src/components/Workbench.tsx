@@ -244,7 +244,8 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       return;
     }
     const ownershipOptions = (master?.ownership_options ?? []).filter((o) => o.active);
-    if (ownershipOptions.length > 0 && !eff.ownershipId) {
+    // 把已有归属清空时必须重选；历史记录原本就没有归属（空）时，改状态等其他字段不强制补选
+    if (ownershipOptions.length > 0 && !eff.ownershipId && base.ownershipId) {
       toast.push('请选择问题归属后再保存', 'error');
       return;
     }
@@ -345,7 +346,8 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     },
     {
       headerName: '问题归属', field: 'ownershipName', width: 100, pinned: 'left', sortable: true,
-      valueGetter: (p) => p.data?.ownershipName ?? (master?.ownership_options ?? []).find((o) => o.id === p.data?.ownershipId)?.name ?? ''
+      valueGetter: (p) => p.data?.ownershipName ?? (master?.ownership_options ?? []).find((o) => o.id === p.data?.ownershipId)?.name
+        ?? (p.data?.ownershipId ? '原归属（已停用/删除）' : '')
     },
     {
       headerName: '问题摘要', field: 'problem', width: 300, flex: 1, minWidth: 180, wrapText: true, autoHeight: false,

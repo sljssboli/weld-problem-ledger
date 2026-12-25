@@ -185,6 +185,8 @@ public class RecordsService
 
         // 线体为可选主数据（填写时校验有效性）；工位为必填自由文本，兼容旧客户端仍传工位主数据 ID 的情况
         // 线体/问题归属：null = 请求未提供（更新时保留原值与快照）；"" = 显式清空
+        // 与库中现值相同的线体/归属（例如该主数据项后来被停用或删除的历史记录）视为“未变更”予以保留，
+        // 不因主数据变更而拦截管理员改状态等其他字段的保存；只有新选择/新提交的值才要求是启用中的主数据。
         Line? line = null;
         Station? station = null;
         var stationText = (input.StationId ?? "").Trim();
@@ -197,9 +199,17 @@ public class RecordsService
             effectiveLineName = "";
             if (!string.IsNullOrWhiteSpace(input.LineId))
             {
-                line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
-                if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
-                else effectiveLineName = line.Name;
+                var lineUnchanged = existing != null && string.Equals(input.LineId.Trim(), existing.LineId, StringComparison.Ordinal);
+                if (lineUnchanged)
+                {
+                    effectiveLineName = existing!.LineNameSnapshot ?? "";
+                }
+                else
+                {
+                    line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
+                    if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
+                    else effectiveLineName = line.Name;
+                }
             }
         }
         if (stationText.Length > 0)
@@ -213,12 +223,17 @@ public class RecordsService
         var effectiveOwnershipId = existing?.OwnershipId ?? "";
         if (input.OwnershipId != null)
         {
-            effectiveOwnershipId = input.OwnershipId;
-            if (!string.IsNullOrWhiteSpace(input.OwnershipId))
+            var incomingOwnership = input.OwnershipId.Trim();
+            effectiveOwnershipId = incomingOwnership;
+            if (incomingOwnership.Length > 0)
             {
-                ownership = conn.QueryFirstOrDefault<OwnershipOption>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM ownership_options WHERE id=@id AND active=1", new { id = input.OwnershipId }, tx);
-                if (ownership == null) fieldErrors["ownership_id"] = "问题归属不存在或已停用。";
-                else effectiveOwnershipId = ownership.Id;
+                var ownershipUnchanged = existing != null && string.Equals(incomingOwnership, existing.OwnershipId, StringComparison.Ordinal);
+                if (!ownershipUnchanged)
+                {
+                    ownership = conn.QueryFirstOrDefault<OwnershipOption>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM ownership_options WHERE id=@id AND active=1", new { id = incomingOwnership }, tx);
+                    if (ownership == null) fieldErrors["ownership_id"] = "问题归属不存在或已停用。";
+                    else effectiveOwnershipId = ownership.Id;
+                }
             }
         }
         if (fieldErrors.Count > 0)

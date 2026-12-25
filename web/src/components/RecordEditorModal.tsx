@@ -59,7 +59,8 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
     const localErrors: Record<string, string> = {};
     if (!station.trim()) localErrors.station_id = '请填写工位';
     if (!problem.trim()) localErrors.problem = '请填写问题描述';
-    if (!ownershipId) localErrors.ownership_id = '请选择问题归属';
+    // 新记录必选；编辑已有归属的记录时若清空则必选；历史记录原本没有归属时允许保持空（如只改状态）
+    if (!ownershipId && (isNew || initial?.ownershipId)) localErrors.ownership_id = '请选择问题归属';
     if (!occurredStart) localErrors.occurred_start = '请填写发生开始时间';
     if (occurredEnd && occurredStart && new Date(occurredEnd).getTime() < new Date(occurredStart).getTime()) {
       localErrors.occurred_end = '发生结束时间不得早于开始时间';
@@ -147,7 +148,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
           <option value="">请选择问题归属</option>
           {(master?.ownership_options ?? []).filter((o) => o.active).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           {initial?.ownershipId && initial.ownershipId === ownershipId && !(master?.ownership_options ?? []).some((o) => o.id === ownershipId) && (
-            <option value={ownershipId}>{initial.ownershipName ?? ownershipId}（原归属）</option>
+            <option value={ownershipId}>{initial.ownershipName ? `${initial.ownershipName}（原归属）` : '原归属（已停用/删除）'}</option>
           )}
         </select>
         {fieldErrors.ownership_id && <span className="err">{fieldErrors.ownership_id}</span>}
