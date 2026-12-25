@@ -331,6 +331,8 @@ if (-not $pushed) {
   Write-Host '==> git push 失败，改用 GitHub REST API 推送…'
   if ($NoTag) { Push-ViaGitHubApi -TagName '' } else { Push-ViaGitHubApi -TagName $tagName }
   Write-Host '==> 已通过 REST API 推送。本地与远端 SHA 可能不同，建议稍后执行：git fetch origin'
+} elseif ($NoTag) {
+  Write-Host '==> 已通过 git push 推送 main。'
 } else {
   Write-Host '==> 已通过 git push 推送 main 与 tag。'
 }
