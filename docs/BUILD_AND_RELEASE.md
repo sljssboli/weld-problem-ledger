@@ -194,12 +194,14 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Pu
 | 开关 | 作用 |
 |---|---|
 | `-Version 1.0.13` | 指定版本（不带 `v`）；省略时按 `-Bump patch|minor|major` 自动递增 |
-| `-Push` | 验证通过后提交、打 tag 并推送（不加只做本地版本同步+提交前的验证/提交） |
+| `-Push` | 提交、打 tag 后推送到 GitHub（不加 `-Push` 时只做本地提交与打 tag，不推送） |
+| `-Message "..."` | 自定义提交说明（默认 `chore(release): vX.Y.Z`） |
 | `-VerifyOnly` | 只做本地验证，不改任何文件 |
 | `-SkipVerify` | 跳过 web/dotnet/flutter 验证（仅改版本时用） |
 | `-SkipWebBuild` | 跳过 `npm run build` |
-| `-NoTag` | 不创建 tag（不触发 CI 发布） |
-| `-DryRun` | 只打印将要执行的动作 |
+| `-NoTag` | 不创建 tag（不触发 CI 发布；只更新远端 main 用） |
+| `-ForceTag` | 同名 tag 已存在时强制重建（会触发 CI 重跑） |
+| `-DryRun` | 只打印将要执行的动作，不写文件/不提交 |
 
 ### 4.3 手动发布（脚本不可用时）
 
