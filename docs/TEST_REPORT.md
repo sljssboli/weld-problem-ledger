@@ -15,7 +15,7 @@
 | 服务端 | ASP.NET Core / .NET SDK 10.0.400（`net10.0-windows`，WinExe） |
 | PC 前端 | Node.js 22.12.0、React 19、TypeScript 5.9、Vite 6.4、AG Grid Community 34 |
 | 手机端 | Flutter 3.50.4 / Dart 3.14.4（本机**无 Android SDK**，APK 由 GitHub Actions `ubuntu-latest` + Java 17 构建） |
-| CI 最近一次构建 | Actions run `51704757173`（tag `v1.0.13`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全 |
+| CI 最近一次构建 | Actions run `51712253722`（tag `v1.0.14`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（APK 63,952,818 字节 / exe 73,787,692 字节 + 两个 SHA256SUMS） |
 | 冒烟实例 | `publish\ProblemLedger.exe`（win-x64 自包含单文件，本次重新发布），全新临时数据目录 |
 
 ---
@@ -112,7 +112,7 @@
 
 ## 5. 已知限制与未覆盖项
 
-1. **本机无 Android SDK**：APK 只能由 CI 构建；本报告未包含 APK 实机安装结果。CI `v1.0.13` 构建成功（artifact 与 Release 资产已核对）。
+1. **本机无 Android SDK**：APK 只能由 CI 构建；本报告未包含 APK 实机安装结果。CI `v1.0.14` 构建成功（artifact 与 Release 资产已核对）。
 2. **无真机/现场试点**：离线记录、相机权限、扫描失败提示、冲突 UI、分享面板、飞行模式导出等 14.2 中依赖设备与网络环境的用例需按 §14.3 现场试点执行。
 3. **AI 外部服务未实网调用**：超时/限流/无外网错误映射与结果校验逻辑已实现，但未连接真实服务商验证。
 4. **备份恢复演练未执行**：仅有 API/脚本与文档流程，未模拟数据库损坏恢复。
