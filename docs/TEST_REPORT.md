@@ -15,7 +15,7 @@
 | 服务端 | ASP.NET Core / .NET SDK 10.0.400（`net10.0-windows`，WinExe） |
 | PC 前端 | Node.js 22.12.0、React 19、TypeScript 5.9、Vite 6.4、AG Grid Community 34 |
 | 手机端 | Flutter 3.50.4 / Dart 3.14.4（本机**无 Android SDK**，APK 由 GitHub Actions `ubuntu-latest` + Java 17 构建） |
-| CI 最近一次构建 | Actions run `51724433016`（tag `v1.0.15`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（APK 63,952,822 字节 / exe 73,795,260 字节 + 两个 SHA256SUMS） |
+| CI 最近一次构建 | Actions run `51731671395`（tag `v1.0.16`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（APK 63,963,227 字节 / exe 73,795,370 字节 + 两个 SHA256SUMS）；APK SHA-256 与 SHA256SUMS 一致，包内含 v1（`META-INF/CERT.SF`、`CERT.RSA`）+ v2 + v3 签名 |
 | 冒烟实例 | `publish\ProblemLedger.exe`（win-x64 自包含单文件，本次重新发布），全新临时数据目录 |
 
 ---
@@ -87,7 +87,7 @@
 | 整改（数据落盘）：`synchronous=FULL` + `wal_autocheckpoint=100`，每 5 分钟与退出时 `wal_checkpoint(TRUNCATE)`；主库 `ledger.db` 始终最新 | `DbTests` + 实测重启后仅复制 `ledger.db`（不带 `-wal`）即读到最新数据，`-wal` 约 4KB | 通过 |
 | 新增：PC 工作台“数据目录”（顶部标签 + 探针面板“更改数据目录…”）可修改/保存数据目录并迁移现有数据 | 隔离实例实测：从配置指针目录启动 → 界面更改为新目录并迁移（ledger.db+16 张照片+2 个证书文件、写指针与审计）→ 重启后按新目录运行（7 条记录正常）→ “恢复默认数据目录”清除指针；`DataDirServiceTests` 7 例 | 通过 |
 | 修复：管理员在 PC 端无法把记录状态改为关闭（历史记录所属归属选项已被删除/停用，或历史记录无归属时保存被拦） | 隔离实例浏览器实测：`机舱60大勾销`（归属 `own-process` 已删除）改“已完成”保存成功（v1→v2，归属保留显示“原归属（已停用/删除）”）；`vghhhhjjn`（历史无归属）改“已完成”保存成功（v2→v3）；新增 `RecordsServiceTests` 4 例（归属被删/线体停用原值不变可改状态、改选已删除归属仍 400、历史无归属改状态成功） | 通过 |
-| 修复：Android APK 安装提示“安装包没有签名文件”（v1.0.15 及更早的 release 包在 minSdk 26 下 AGP 只写 v2 签名，无 `META-INF/*.RSA|*.SF`） | `mobile/android/app/build.gradle.kts` release 分支强制 `enableV1Signing/enableV2Signing/enableV3Signing`；下载 CI 产物检查 `META-INF/CERT.SF`、`META-INF/CERT.RSA` 与签名块（v2/v3 对）存在 | 见 §2 CI 构建产物 |
+| 修复：Android APK 安装提示“安装包没有签名文件”（v1.0.15 及更早的 release 包在 minSdk 26 下 AGP 只写 v2 签名，无 `META-INF/*.RSA|*.SF`） | `mobile/android/app/build.gradle.kts` release 分支强制 `enableV1Signing/enableV2Signing/enableV3Signing`；下载 v1.0.16 Release APK 核对：`META-INF/CERT.SF`、`META-INF/CERT.RSA` 存在（`X-Android-APK-Signed: 2, 3`），签名块含 v2（`0x7109871a`）与 v3（`0xf05368c0`）两对；SHA-256 与 `SHA256SUMS-android.txt` 一致 | 通过（真机安装待现场确认） |
 
 ---
 
@@ -120,7 +120,7 @@
 
 ## 5. 已知限制与未覆盖项
 
-1. **本机无 Android SDK**：APK 只能由 CI 构建；本报告未包含 APK 实机安装结果。CI `v1.0.15` 构建成功（artifact 与 Release 资产已核对）。
+1. **本机无 Android SDK**：APK 只能由 CI 构建；本报告未包含 APK 实机安装结果。CI `v1.0.16` 构建成功（artifact 与 Release 资产已核对，APK 已含 v1+v2+v3 签名）。CI 仍用各次构建独立的 debug 签名兜底（未配置正式签名 Secrets）→ 覆盖安装前需先卸载旧版。
 2. **无真机/现场试点**：离线记录、相机权限、扫描失败提示、冲突 UI、分享面板、飞行模式导出等 14.2 中依赖设备与网络环境的用例需按 §14.3 现场试点执行。
 3. **AI 外部服务未实网调用**：超时/限流/无外网错误映射与结果校验逻辑已实现，但未连接真实服务商验证。
 4. **备份恢复演练未执行**：仅有 API/脚本与文档流程，未模拟数据库损坏恢复。
