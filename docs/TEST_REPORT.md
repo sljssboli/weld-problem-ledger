@@ -15,7 +15,7 @@
 | 服务端 | ASP.NET Core / .NET SDK 10.0.400（`net10.0-windows`，WinExe） |
 | PC 前端 | Node.js 22.12.0、React 19、TypeScript 5.9、Vite 6.4、AG Grid Community 34 |
 | 手机端 | Flutter 3.50.4 / Dart 3.14.4（本机**无 Android SDK**，APK 由 GitHub Actions `ubuntu-latest` + Java 17 构建） |
-| CI 最近一次构建 | Actions run `51742536028`（tag `v1.0.17`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（APK 63,963,278 字节 / exe 73,795,364 字节 + 两个 SHA256SUMS）；APK SHA-256 `91b47992…916b69`、exe SHA-256 `61da3962…4a8e29` 均与 SHA256SUMS 一致；APK 含 v1（`META-INF/CERT.SF`、`CERT.RSA`）+ v2 + v3 签名，证书为固定正式证书 `CN=ProblemLedger`（指纹 `67:E7:0A:35:…:93:E1`） |
+| CI 最近一次构建 | Actions run `51746099809`（tag `v2.0.0`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（APK 63,963,265 字节 / exe 73,795,355 字节 + 两个 SHA256SUMS）；APK SHA-256 `b7917f6f…4aaab`、exe SHA-256 `e840de3f…5145d7d` 均与 SHA256SUMS 一致；APK 含 v1（`META-INF/CERT.SF`、`CERT.RSA`）+ v2 + v3 签名，证书为固定正式证书 `CN=ProblemLedger`（指纹 `67:E7:0A:35:…:93:E1`），`versionName=2.0.0`、`versionCode=20000` |
 | 冒烟实例 | `publish\ProblemLedger.exe`（win-x64 自包含单文件，本次重新发布），全新临时数据目录 |
 
 ---
