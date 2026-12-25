@@ -24,11 +24,12 @@
       "put": { "summary": "上传照片（二进制正文；校验 SHA-256、大小、MIME 与图片解码；内容寻址幂等）", "security": [{ "deviceToken": [] }] },
       "get": { "summary": "下载服务端照片（摘要查看）", "security": [{ "deviceToken": [] }] }
     },
-    "/api/v1/records": { "post": { "summary": "新建或更新记录（expected_version=0 为新建；支持 Idempotency-Key；字段 station_id（工位自由文本）/problem/occurred_start 必填，ownership_id 等选填；更新时 line_id/ownership_id/analysis/resolution 缺省（null）保留原值、\"\" 显式清空；时间不按当前时间校验；版本不一致返回 409 VERSION_CONFLICT；返回 id/version/business_date/shift/shift_rule_set_id/status/photos/server_time）", "security": [{ "deviceToken": [] }] } },
+    "/api/v1/records": { "post": { "summary": "新建或更新记录（expected_version=0 为新建；支持 Idempotency-Key；字段 station_id（工位自由文本）/problem/occurred_start 必填，ownership_id 等选填；更新时 line_id/ownership_id/analysis/resolution 缺省（null）保留原值、\"\" 显式清空；与库中现值相同的 line_id/ownership_id（如原归属主数据已停用/删除）视为未变更、不重新校验；时间不按当前时间校验；版本不一致返回 409 VERSION_CONFLICT；返回 id/version/business_date/shift/shift_rule_set_id/status/photos/server_time）", "security": [{ "deviceToken": [] }] } },
     "/api/v1/records/{id}": {
       "get": { "summary": "冲突时获取服务端摘要（仅本设备创建的记录）", "security": [{ "deviceToken": [] }] },
       "delete": { "summary": "手机端软删除已同步记录（仅本设备创建，带 expected_version 与原因，写审计）", "security": [{ "deviceToken": [] }] }
     },
+    "/api/admin/health": { "get": { "summary": "存活检查（返回 {\"ok\":true}，无需登录；仍仅限回环来源）" } },
     "/api/admin/setup-status": { "get": { "summary": "首次启动状态（是否已设置管理员密码）" } },
     "/api/admin/setup": { "post": { "summary": "首次启动设置管理员密码与服务端名称（仅未设置时可用）" } },
     "/api/admin/login": { "post": { "summary": "管理员登录，下发 HttpOnly + SameSite=Strict 会话 Cookie 与 CSRF Token" } },

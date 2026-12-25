@@ -17,7 +17,7 @@
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 完整发布：升版本 → 验证 → 提交 → 打 tag → 推送（触发 GitHub Actions 构建 APK + exe 并发布 Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Push
 
 # 只发布本地 Windows 单 exe（不升版本、不推送）
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
@@ -78,11 +78,11 @@ $env:Path = 'D:\6666\.tools\node\node-v22.12.0-win-x64;' + $env:Path
 
 CI 的 Android job 用 tag 名（或 `workflow_dispatch` 输入）推导：
 
-- `versionName = 去掉 v 的 tag，例如 1.0.13`
-- `versionCode = major*10000 + minor*100 + patch`（如 `1.0.13 → 10013`）
+- `versionName = 去掉 v 的 tag，例如 2.0.1`
+- `versionCode = major*10000 + minor*100 + patch`（如 `2.0.1 → 20001`）
 - 通过 `flutter build apk --release --build-name=... --build-number=...` 覆盖
 
-> 推荐用 `scripts\release.ps1 -Version 1.0.13` 自动同步这四处，避免漏改。
+> 推荐用 `scripts\release.ps1 -Version 2.0.1` 自动同步这四处，避免漏改。
 
 ---
 
@@ -181,11 +181,11 @@ Job：
 git status --short
 
 # 2) 升版本 + 本地验证 + 提交 + 打 tag + 推送
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Push
 
 # 3) 等待 CI（约 5~8 分钟）并确认 Release 资产（脚本会打印链接）
 #    Actions:  https://github.com/sljssboli/weld-problem-ledger/actions
-#    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v1.0.13
+#    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v2.0.1
 ```
 
 脚本行为：改四处版本号 → 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z`。
@@ -195,7 +195,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Pu
 
 | 开关 | 作用 |
 |---|---|
-| `-Version 1.0.13` | 指定版本（不带 `v`）；省略时按 `-Bump patch|minor|major` 自动递增 |
+| `-Version 2.0.1` | 指定版本（不带 `v`）；省略时按 `-Bump patch|minor|major` 自动递增 |
 | `-Push` | 提交、打 tag 后推送到 GitHub（不加 `-Push` 时只做本地提交与打 tag，不推送） |
 | `-Message "..."` | 自定义提交说明（默认 `chore(release): vX.Y.Z`） |
 | `-VerifyOnly` | 只做本地验证，不改任何文件 |
@@ -212,23 +212,23 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Pu
 # 2) 重建 Web 使 server/wwwroot/index.html 与代码一致，并跑验证（§3）
 # 3) 提交
 git add -A
-git commit -m "chore(release): v1.0.13" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+git commit -m "chore(release): v2.0.1" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
 # 4) 打 tag 并推送（推送 tag 才会触发 CI 与 Release）
-git tag v1.0.13
+git tag v2.0.1
 git push origin main
-git push origin v1.0.13
+git push origin v2.0.1
 ```
 
 等待并校验：
 
 ```powershell
-# 轮询 run 状态（替换 <runId>；可通过 actions/runs 列表按 head_branch=v1.0.13 找到）
+# 轮询 run 状态（替换 <runId>；可通过 actions/runs 列表按 head_branch=v2.0.1 找到）
 # 完成后确认 Release 4 个资产
-$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/sljssboli/weld-problem-ledger/releases/tags/v1.0.13' -Headers $h
+$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/sljssboli/weld-problem-ledger/releases/tags/v2.0.1' -Headers $h
 $rel.assets | ForEach-Object { $_.name + '  ' + [math]::Round($_.size/1MB,1) + 'MB' }
 ```
 
-期望 4 个资产：`ProblemLedger-android-v1.0.13.apk`（约 61MB）、`ProblemLedger-win-x64.exe`（约 70MB）、`SHA256SUMS-android.txt`、`SHA256SUMS-windows.txt`。
+期望 4 个资产：`ProblemLedger-android-v2.0.1.apk`（约 61MB）、`ProblemLedger-win-x64.exe`（约 70MB）、`SHA256SUMS-android.txt`、`SHA256SUMS-windows.txt`。
 
 ### 4.4 网络受限时的回退（github.com:443 不通但 api.github.com 可用）
 
@@ -261,34 +261,34 @@ $commit   = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/commi
 Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs/heads/main" -Method Patch -Headers $h `
   -ContentType 'application/json' -Body (@{ sha = $commit.sha; force = $false } | ConvertTo-Json) | Out-Null
 
-# 3) 创建 tag ref（v1.0.13 不存在时）
+# 3) 创建 tag ref（v2.0.1 不存在时）
 $tagObj = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/tags" -Method Post -Headers $h `
-            -ContentType 'application/json' -Body (@{ tag = 'v1.0.13'; message = 'v1.0.13'; object = $commit.sha; type = 'commit' } | ConvertTo-Json)
+            -ContentType 'application/json' -Body (@{ tag = 'v2.0.1'; message = 'v2.0.1'; object = $commit.sha; type = 'commit' } | ConvertTo-Json)
 Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs" -Method Post -Headers $h `
-  -ContentType 'application/json' -Body (@{ ref = 'refs/tags/v1.0.13'; sha = $tagObj.sha } | ConvertTo-Json) | Out-Null
+  -ContentType 'application/json' -Body (@{ ref = 'refs/tags/v2.0.1'; sha = $tagObj.sha } | ConvertTo-Json) | Out-Null
 ```
 
 注意：
 
-- API 推送产生的提交 SHA 与本机不同（内容一致）。推送后本地执行 `git fetch origin` 再 `git reset --hard origin/main`（或保留本地并后续强制对齐）以保持同步；本地再 `git tag -f v1.0.13` 可选。
+- API 推送产生的提交 SHA 与本机不同（内容一致）。推送后本地执行 `git fetch origin` 再 `git reset --hard origin/main`（或保留本地并后续强制对齐）以保持同步；本地再 `git tag -f v2.0.1` 可选。
 - 若本地 `main` 落后于远端（多个未推送提交），此法只推送「HEAD 提交改动的文件」，适用于「单次提交即发布」的场景；多提交时请先 `git fetch origin && git rebase origin/main` 后再发布。
 - **重跑 CI**：没有 `actions:write` 权限时不能点 Re-run，可新建同名 tag 对象并强制更新 ref：
   ```powershell
   $tagObj = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/tags" -Method Post -Headers $h `
-              -ContentType 'application/json' -Body (@{ tag = 'v1.0.13'; message = 'v1.0.13'; object = $commitSha; type = 'commit' } | ConvertTo-Json)
-  Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs/tags/v1.0.13" -Method Patch -Headers $h `
+              -ContentType 'application/json' -Body (@{ tag = 'v2.0.1'; message = 'v2.0.1'; object = $commitSha; type = 'commit' } | ConvertTo-Json)
+  Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs/tags/v2.0.1" -Method Patch -Headers $h `
     -ContentType 'application/json' -Body (@{ sha = $tagObj.sha; force = $true } | ConvertTo-Json) | Out-Null
   ```
 
-### 4.5 可选：正式签名（固定签名，支持覆盖升级）
+### 4.5 正式签名（固定签名，支持覆盖升级）
 
-未配置时 CI 用 **debug 签名** 构建 release APK，每次构建签名不同 → **安装新 APK 前必须先卸载旧版**。（本仓库自 v1.0.17 起已配置下面 4 条 Secrets，改用固定正式证书 `CN=ProblemLedger` 签名，可覆盖升级。）
+**本仓库现状（2026-12-25 起）**：已配置下面 4 条 Secrets，CI 一律用固定正式证书 `CN=ProblemLedger`（SHA-256 指纹 `67:E7:0A:35:EE:66:83:CA:50:4C:D7:16:F4:09:CA:16:99:52:E1:AF:1F:DA:62:1E:95:35:2E:81:88:22:93:E1`）签名 → **v2.0.0 起可直接覆盖升级**。keystore 与密码务必离线备份（丢失后无法再覆盖升级）。
 
-需要支持「直接覆盖升级」时，在仓库 Secrets 配置：
+未配置 Secrets 时 CI 回退 **debug 签名**（每次构建随机证书，签名不同）→ 那种情况下**安装新 APK 前必须先卸载旧版**。
 
 | Secret | 说明 |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | keystore（jks）文件的 base64 |
+| `ANDROID_KEYSTORE_BASE64` | keystore（jks/p12）文件的 base64 |
 | `ANDROID_KEYSTORE_PASSWORD` | storePassword |
 | `ANDROID_KEY_PASSWORD` | keyPassword |
 | `ANDROID_KEY_ALIAS` | keyAlias |
@@ -305,15 +305,13 @@ keytool -genkeypair -v -keystore keystore.jks -storetype PKCS12 -alias problemle
 base64 -w0 keystore.jks > keystore.b64   # 填到 ANDROID_KEYSTORE_BASE64
 ```
 
-> 首次从 debug 签名切换到正式签名的那一版，APK 证书会变 → 仍需先卸载旧版一次；之后各版本同证书可直接覆盖升级。keystore 与密码务必离线备份（丢失后无法再覆盖升级）。
+> 从 debug 签名版（≤ v1.0.16）升级到正式签名版（≥ v1.0.17）那一版，证书会变 → **仍需先卸载旧版一次**；之后同证书各版本可直接覆盖升级。
 
 **签名方案**：`build.gradle.kts` 的 release 构建强制同时启用 **v1（JAR：`META-INF/*.RSA`/`*.SF`）+ v2 + v3** 签名。
 `minSdk 26` 时 AGP 默认只写 v2，v1.0.16 起三种签名齐全（`X-Android-APK-Signed: 2, 3`），兼容只认 v1 的旧安装器。
 校验方法：解压 APK 看是否有 `META-INF/CERT.SF`、`META-INF/CERT.RSA`，或 `apksigner verify --print-certs --verbose <apk>` 应同时列出 v1/v2/v3。
 
-**重要（实测结论，2026-12-25 一加 15T / ColorOS 17.0.2）**：国产 ROM 在**覆盖安装签名不同的 APK** 时会报 **“解析失败：安装包没有签名文件”**——文案有误导性，实际是旧版与新版签名证书不一致（不是真的没签名）。
-因为未配置正式签名时 CI 每次构建都现生成 debug keystore，**装了新 APK 后下次升级必须先卸载旧版**（卸载会清本机未上传记录，先“上传待传记录”/“导出本机台账”）。
-想直接覆盖升级，就按 §4.5 配置固定的 `ANDROID_KEYSTORE_*` Secrets（之后每个版本都用同一张证书签名）。
+**实测结论（2026-12-25 一加 15T / ColorOS 17.0.2）**：国产 ROM 在**覆盖安装签名不同的 APK** 时会报 **“解析失败：安装包没有签名文件”**——文案有误导性，实为证书不一致（不是真没签名）。卸载旧版再装即成功。用 debug 签名构建时每次证书都不同，**每次升级前都要卸载旧版**（卸载会清本机未上传记录，先“上传待传记录”/“导出本机台账”）；已配固定签名则无此问题。
 
 ---
 
@@ -327,7 +325,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-win-x64.exe
 ```
 
-- 手机：安装 APK → 卸载旧版（debug 签名时）→ “服务器”页扫描局域网服务端 → 输入 PC 端生成的 6 位配对码 → 自动缓存主数据；之后离线记录，手动上传（上传/检查状态时按 `server_id` + 证书指纹自动找回 IP 变化的已配对服务器）。
+- 手机：安装 APK（本仓库为固定正式签名，直接覆盖升级；只有 debug 签名版或装过 ≤ v1.0.16 的手机才需先卸载旧版）→ “服务器”页扫描局域网服务端 → 输入 PC 端生成的 6 位配对码 → 自动缓存主数据；之后离线记录，手动上传（上传/检查状态时按 `server_id` + 证书指纹自动找回 IP 变化的已配对服务器）。
 - PC：运行 `ProblemLedger-win-x64.exe`，无命令行窗口，收敛为系统托盘图标；双击托盘图标/右键“打开本机工作台”打开 `http://127.0.0.1:17861`；右键“退出服务（关闭进程）”停止服务。首次运行（未设置管理员密码）会自动打开浏览器引导设置密码。**不要把管理员密码写进仓库或文档。**
 - 手机接入需在 Windows 防火墙放行入站 TCP **17860**（专用网络）：
   ```powershell
@@ -358,8 +356,8 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 | `NETSDK1047: 资产文件没有 net10.0-windows/win-x64 的目标` | 改过 csproj/版本后未 restore：`dotnet restore server\ProblemLedger.Server.csproj -r win-x64` 再 publish |
 | `npm.ps1 因为在此系统上禁止运行脚本` | 执行策略限制：用 `node.exe <npm-cli.js> run build`，或 `powershell -ExecutionPolicy Bypass -File ...` |
 | CI 的 `flutter analyze` 失败（exit 1） | 仓库分析要求 0 issues（warning/info 也算），本地先跑 `flutter analyze` 清零 |
-| 新 APK 装不上（解析包错误/签名不一致） | 未配置正式签名，每次 CI 用不同 debug 签名：先卸载旧版 |
-| 安装提示“安装包没有签名文件” | 一加/OPPO ColorOS 17 实测：**覆盖安装签名不同的包**会报这条（文案误导，实为签名不一致）。CI 未配正式签名时每次用新 debug 证书 → 先卸载旧版再装；或按 §4.5 配固定签名 Secrets。另：v1.0.15 及更早只有 v2 签名，v1.0.16 起为 v1+v2+v3；手机需 Android ≥ 8.0（minSdk 26） |
+| 新 APK 装不上（解析包错误/签名不一致） | 只出现在未配正式签名（每次 CI 用新 debug 证书）或换过 keystore 时：先卸载旧版再装。本仓库已配固定正式签名（§4.5），正常可直接覆盖升级 |
+| 安装提示“安装包没有签名文件” | 一加/OPPO ColorOS 17 实测：**覆盖安装签名不同的包**会报这条（文案误导，实为签名不一致）。本仓库 v1.0.17 起为固定正式签名，装过 ≤ v1.0.16（debug 证书）的手机需先卸载一次。另：v1.0.15 及更早只有 v2 签名，v1.0.16 起为 v1+v2+v3；手机需 Android ≥ 8.0（minSdk 26） |
 | 改 Web 后本地 exe 页面没变 | 没重新 `npm run build` 或没把 `server/wwwroot/index.html` 一起提交 |
 | 手机扫描不到服务端 | Windows 防火墙未放行入站 TCP 17860（见 §5.1）；服务端需在同一局域网/热点 |
 | 手机提示配对码无效 | 6 位配对码一次性、5 分钟有效；在 PC 端“生成配对码”重新生成 |
@@ -380,4 +378,4 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 - [ ] 改过接口时：全新数据目录跑 `scripts/smoke.ps1` 得 `FAILURES: 0`
 - [ ] 本地 `publish\ProblemLedger.exe` 启动验证：探针 `/api/v1/probe` 版本号正确，工作台可打开
 - [ ] 提交 + tag `vX.Y.Z` 已推送；CI 两个 job 均 success；Release 有 4 个资产
-- [ ] 需要时在 Release 页/文档里给出 APK / exe 下载链接，并提醒 debug 签名需先卸载旧版
+- [ ] 需要时在 Release 页/文档里给出 APK / exe 下载链接，并提醒：装过 ≤ v1.0.16（debug 证书）或签名证书变更时需先卸载旧版

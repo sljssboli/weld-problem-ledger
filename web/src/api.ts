@@ -92,14 +92,6 @@ export function fmtLocal(utcIso: string | null | undefined): string {
   return `${full(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function fmtLocalSec(utcIso: string | null | undefined): string {
-  if (!utcIso) return '';
-  const d = new Date(utcIso);
-  if (Number.isNaN(d.getTime())) return utcIso;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${full(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
 export function toLocalInput(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -119,17 +111,6 @@ export function fromLocalInput(value: string): string | null {
   return `${full(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
-export function todayLocal(): string {
-  return full(new Date());
-}
-
-export function fmtBytes(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${bytes} B`;
-}
-
 export function statusLabel(status: string): string {
   return status === 'closed' ? '已完成' : '进行中';
 }
@@ -143,11 +124,6 @@ export function sourceLabel(source: string | null | undefined): string {
     case 'album': return '相册';
     default: return source ?? '';
   }
-}
-
-export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function minutesToHHMM(m: number): string {

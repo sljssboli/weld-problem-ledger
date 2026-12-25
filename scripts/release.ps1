@@ -9,8 +9,8 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Push
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch -Push
 #>
 param(
@@ -132,7 +132,7 @@ function Resolve-TargetVersion([hashtable]$Current) {
   if ($Version) {
     $v = $Version.Trim()
     if ($v.StartsWith('v') -or $v.StartsWith('V')) { $v = $v.Substring(1) }
-    if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号格式不正确：$Version（应为 X.Y.Z，例如 1.0.13）" }
+    if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号格式不正确：$Version（应为 X.Y.Z，例如 2.0.1）" }
     return $v
   }
   if ($Bump -eq 'major') { return "$($Current.Major + 1).0.0" }
@@ -346,5 +346,5 @@ if (-not $NoTag) {
   Write-Host "  Release:  https://github.com/$repoSlug/releases/tag/$tagName"
   Write-Host "  APK:      https://github.com/$repoSlug/releases/download/$tagName/ProblemLedger-android-$tagName.apk"
   Write-Host "  EXE:      https://github.com/$repoSlug/releases/download/$tagName/ProblemLedger-win-x64.exe"
-  Write-Host '  等待约 5~8 分钟构建；未配置正式签名时新 APK 需先卸载旧版再安装。'
+  Write-Host '  等待约 5~8 分钟构建；APK 签名规则见 docs/BUILD_AND_RELEASE.md §4.5（未配正式签名时每次用新 debug 证书，装新包前需先卸载旧版）。'
 }

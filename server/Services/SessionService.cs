@@ -60,12 +60,6 @@ public class SessionService
         conn.Execute("DELETE FROM sessions WHERE id=@id", new { id = sessionId });
     }
 
-    public void InvalidateAllSessions()
-    {
-        using var conn = _db.Open();
-        conn.Execute("DELETE FROM sessions");
-    }
-
     public void CleanupExpired()
     {
         using var conn = _db.Open();

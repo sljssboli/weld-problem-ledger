@@ -76,7 +76,7 @@ $handler = New-Object System.Net.Http.HttpClientHandler
 $handler.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
 $client = New-Object System.Net.Http.HttpClient($handler)
 $client.BaseAddress = New-Object System.Uri("https://127.0.0.1:17860")
-$pairResp = $client.PostAsync("/api/v1/pair", (New-Object System.Net.Http.StringContent((@{ pairing_code = $pairCode; device_name = "测试手机01"; platform = "android"; app_version = "1.0.9" } | ConvertTo-Json), [System.Text.Encoding]::UTF8, "application/json"))).Result
+$pairResp = $client.PostAsync("/api/v1/pair", (New-Object System.Net.Http.StringContent((@{ pairing_code = $pairCode; device_name = "测试手机01"; platform = "android"; app_version = "smoke-test" } | ConvertTo-Json), [System.Text.Encoding]::UTF8, "application/json"))).Result
 $pairBody = $pairResp.Content.ReadAsStringAsync().Result
 Write-Host "pair: $($pairResp.StatusCode) $pairBody"
 $pairJson = $pairBody | ConvertFrom-Json
@@ -84,7 +84,7 @@ $token = $pairJson.device_token
 Assert ($pairResp.IsSuccessStatusCode -and $token) "pair device"
 
 # reused code should fail
-$pairResp2 = $client.PostAsync("/api/v1/pair", [System.Net.Http.StringContent]::new((@{ pairing_code = $pairCode; device_name = "测试手机02"; platform = "android"; app_version = "1.0.9" } | ConvertTo-Json), [System.Text.Encoding]::UTF8, "application/json")).Result
+$pairResp2 = $client.PostAsync("/api/v1/pair", [System.Net.Http.StringContent]::new((@{ pairing_code = $pairCode; device_name = "测试手机02"; platform = "android"; app_version = "smoke-test" } | ConvertTo-Json), [System.Text.Encoding]::UTF8, "application/json")).Result
 Assert ([int]$pairResp2.StatusCode -eq 400) "pair code one-time use"
 Write-Host "pair reuse: $($pairResp2.StatusCode) $($pairResp2.Content.ReadAsStringAsync().Result)"
 

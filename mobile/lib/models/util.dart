@@ -1,14 +1,8 @@
-import 'dart:convert';
 import 'dart:math';
 
 /// 故障信息记录人员（设备/记录人标签）的默认值与旧版默认值。
 const String defaultDeviceOperator = '记录人员 - 张三';
 const String legacyDefaultDeviceOperator = '焊装记录-手机';
-
-String nowIsoLocal() {
-  final d = DateTime.now();
-  return toIsoLocal(d);
-}
 
 String toIsoLocal(DateTime d) {
   final off = d.timeZoneOffset;
@@ -52,8 +46,6 @@ String uuidV4() {
   final h = hex(bytes);
   return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
-
-String jsonPretty(Object? o) => const JsonEncoder.withIndent('  ').convert(o);
 
 /// 按缓存主数据规则预览班次/业务日期（最终以服务端为准）。
 /// 对字段缺失/类型异常保持容错，避免主数据不完整时导致页面构建抛异常。
