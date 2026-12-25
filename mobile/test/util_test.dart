@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:problem_ledger_app/models/models.dart';
 import 'package:problem_ledger_app/models/util.dart';
 
 void main() {
@@ -76,5 +77,15 @@ void main() {
     ];
     expect(() => previewShiftLabel(DateTime(2026, 12, 24, 9, 15), rules.cast<Map<String, dynamic>>(), {'day': '白班'}), returnsNormally);
     expect(previewShiftLabel(DateTime(2026, 12, 24, 9, 15), rules.cast<Map<String, dynamic>>(), {'day': '白班'}), '未归类');
+  });
+
+  test('statusAfterSave closes open/draft records when marking complete', () {
+    expect(statusAfterSave(RecordStatus.draft, submitUpload: false, markClosed: true), RecordStatus.closed);
+    expect(statusAfterSave(RecordStatus.open, submitUpload: false, markClosed: true), RecordStatus.closed);
+    expect(statusAfterSave(RecordStatus.closed, submitUpload: false, markClosed: true), RecordStatus.closed);
+    expect(statusAfterSave(RecordStatus.open, submitUpload: false, markClosed: false), RecordStatus.open);
+    expect(statusAfterSave(RecordStatus.closed, submitUpload: false, markClosed: false), RecordStatus.closed);
+    expect(statusAfterSave(RecordStatus.draft, submitUpload: true, markClosed: false), RecordStatus.open);
+    expect(statusAfterSave(RecordStatus.closed, submitUpload: true, markClosed: false), RecordStatus.closed);
   });
 }

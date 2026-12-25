@@ -49,7 +49,12 @@ class ProblemLedgerApp extends StatelessWidget {
         ),
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(88, 46), textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
         outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(88, 46))),
-        snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+        snackBarTheme: const SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          // 浮动 SnackBar 默认贴底：会盖住记录列表右下角的“新增/导出卡片”悬浮按钮（该按钮在嵌套 Scaffold 里，
+          // 而 SnackBar 挂在外层 RootShell Scaffold 上不会自动避让），这里统一抬高到悬浮按钮之上。
+          insetPadding: EdgeInsets.fromLTRB(12, 0, 12, 84),
+        ),
       ),
       home: const RootShell(),
     );

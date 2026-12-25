@@ -1,7 +1,7 @@
 # 测试报告
 
 - **项目**：焊装现场问题台账系统
-- **版本**：`v1.0.17`（含：仓库配置固定正式签名 Secrets，CI 改用正式 keystore 签名（`CN=ProblemLedger`），修正式签名 keystore 路径解析（`storeFile` 两处兼容）与可选 `storeType`；文档更正 ColorOS“安装包没有签名文件”的真实原因（覆盖安装签名不一致）与 v1.0.16 真机安装结果；服务端测试 84 项）
+- **版本**：`v2.0.0`（版本号在 v1.0.17 后重置为 2.0.0 作为正式签名新基线；含：手机端“标记完成”对进行中记录不生效修复、浮动 SnackBar 遮挡右下角悬浮按钮修复；服务端测试 84 项、手机端测试 7 项）
 - **报告日期**：2026-12-25
 - **验收基线**：《焊装现场问题台账系统 开发文档 v1.5》§14.2 关键验收用例、§15.4 完成定义
 
@@ -29,7 +29,7 @@
 | 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **84 通过 / 0 失败 / 0 跳过** |
 | 服务端 Release 编译 | `dotnet build server\ProblemLedger.Server.csproj -c Release -t:Rebuild` | **0 警告 / 0 错误** |
 | 手机端静态检查 | `flutter analyze` | **No issues found!** |
-| 手机端单元测试 | `flutter test` | **6 通过**（`util_test.dart` 4、`localization_test.dart` 1、`widget_test.dart` 1 占位） |
+| 手机端单元测试 | `flutter test` | **7 通过**（`util_test.dart` 5（含新增 `statusAfterSave` 用例）、`localization_test.dart` 1、`widget_test.dart` 1 占位） |
 | 接口冒烟 | `scripts\smoke.ps1`（全新数据目录实例） | **FAILURES: 0**（全部断言 ok） |
 | 单文件发布 | `scripts\publish.ps1` | 通过，产出 `publish\ProblemLedger.exe`（SHA-256 见发布输出） |
 | 未授权访问 | 无 Cookie 调 `/api/admin/records`；无令牌调 `https://127.0.0.1:17860/api/v1/bootstrap` | 均返回 `401 UNAUTHORIZED` |
@@ -89,6 +89,8 @@
 | 修复：管理员在 PC 端无法把记录状态改为关闭（历史记录所属归属选项已被删除/停用，或历史记录无归属时保存被拦） | 隔离实例浏览器实测：`机舱60大勾销`（归属 `own-process` 已删除）改“已完成”保存成功（v1→v2，归属保留显示“原归属（已停用/删除）”）；`vghhhhjjn`（历史无归属）改“已完成”保存成功（v2→v3）；新增 `RecordsServiceTests` 4 例（归属被删/线体停用原值不变可改状态、改选已删除归属仍 400、历史无归属改状态成功） | 通过 |
 | 修复：Android APK 安装提示“解析失败：安装包没有签名文件” | ① `mobile/android/app/build.gradle.kts` release 分支强制 `enableV1Signing/enableV2Signing/enableV3Signing`；② 下载 v1.0.16 APK 逐项验签：`META-INF/CERT.SF`+`CERT.RSA`（`X-Android-APK-Signed: 2, 3`）、签名块 v2（`0x7109871a`）+v3（`0xf05368c0`）均存在且密码学验证通过（v2/v3 内容摘要匹配、v1 清单摘要匹配）、SHA-256 与 `SHA256SUMS-android.txt` 一致；③ **真机实测**（一加 15T / ColorOS 17.0.2）：该机已装 v1.0.1（旧的 CI debug 证书），覆盖安装 v1.0.15/v1.0.16 都报此文案；**卸载旧版后再装 v1.0.16 成功**（“安装完成”，版本 1.0.16）。结论：ColorOS 把“覆盖安装签名不一致”显示成“没有签名文件” | 通过（真机安装成功，根因已确认为签名不一致而非缺签名） |
 | 修复：正式签名（`ANDROID_KEYSTORE_*` Secrets）路径解析（`storeFile` 由 `rootProject` 解析成 `mobile/android/keystore.jks`，而 CI 写到 `mobile/android/app/keystore.jks`，配置 Secrets 后构建会找不到 keystore） | `build.gradle.kts` 改为两处都能解析 `storeFile`，`signingConfigs.release` 与 debug 兜底分支统一用 `useReleaseKeystore` 判断，并支持可选 `storeType`（默认 PKCS12）；本地已用 keytool 17 生成正式 keystore（CN=ProblemLedger，RSA 2048，SHA256withRSA，30 年）并配置仓库 Secrets | CI `workflow_dispatch` run `51738650434`（`0.0.0-signcheck`，不发 Release）：构建成功；产物 APK 的 v1 `CERT.RSA` 证书为 `C=CN, O=ProblemLedger, CN=ProblemLedger`、SHA-256 指纹 `67:E7:0A:35:EE:66:83:CA:50:4C:D7:16:F4:09:CA:16:99:52:E1:AF:1F:DA:62:1E:95:35:2E:81:88:22:93:E1`（与 keystore 一致），签名块含 v2+v3，`META-INF/CERT.SF` 存在 | 通过（正式签名路径已在 CI 验证） |
+| 修复：手机端“标记完成”对进行中的记录不生效（`record_form_modal._save` 里只在 `_status == draft` 时才把状态改成 closed，进行中记录点完提示“已标记为已完成并保存”但状态仍是进行中） | 抽出纯函数 `statusAfterSave(current, submitUpload, markClosed)`（`models.dart`）：标记完成 → closed（草稿/进行中/已完成都适用）、提交上传时草稿 → open、其余保持；`_save` 改用它；`util_test.dart` 新增 `statusAfterSave` 用例 | `flutter analyze` 0 issues、`flutter test` 7/7 通过 |
+| 修复：手机端文字提示（浮动 SnackBar）遮挡右下角“新增/导出卡片”悬浮按钮（SnackBar 挂在最外层 RootShell Scaffold 上，不会避让内层 RecordsScreen 的 FAB） | `main.dart` 的 `snackBarTheme` 加 `insetPadding: EdgeInsets.fromLTRB(12, 0, 12, 84)`，SnackBar 整体抬到 FAB 之上（FAB 高 56 + 底边距 16） | `flutter analyze` 0 issues；真机确认待 v2.0.0 安装后 |
 
 ---
 
@@ -133,7 +135,7 @@
 
 ## 6. 结论
 
-- 服务端单元测试 84/84、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（6/6）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
+- 服务端单元测试 84/84、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（7/7）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
 - 与自动化覆盖直接相关的验收用例（5、8）通过；核心逻辑（4、6、7、9、10、13、15）有部分验证；依赖真机/现场/外网的用例（1、2、3、11、12、14、16、17、18）列入现场试点清单，按 [DEPLOYMENT.md](DEPLOYMENT.md) 与开发文档 §14.3 执行后补充本报告。
 
 ---

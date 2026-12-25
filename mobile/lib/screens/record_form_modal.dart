@@ -224,12 +224,12 @@ class _RecordFormPageState extends State<RecordFormPage> {
       String syncStatus;
       if (submitUpload) {
         syncStatus = 'pending'; // 提交上传：无论新建、已同步修改还是上传失败重试，都进入待上传队列
-        if (_status == RecordStatus.draft) _status = RecordStatus.open;
       } else {
         syncStatus = existing != null ? (existing['sync_status'] as String? ?? 'local') : 'local';
         if (syncStatus == 'synced') syncStatus = 'pending';
-        if (_status == RecordStatus.draft && markClosed) _status = RecordStatus.closed;
       }
+      // 「标记完成」对进行中的记录也要生效（之前只在草稿上生效，导致进行中的记录点完成仍保持进行中）
+      _status = statusAfterSave(_status, submitUpload: submitUpload, markClosed: markClosed);
       final record = RecordModel(
         id: _id,
         lineId: _lineId,

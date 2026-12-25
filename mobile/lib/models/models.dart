@@ -13,6 +13,15 @@ extension RecordStatusX on RecordStatus {
       };
 }
 
+/// 表单保存后记录的目标状态：
+/// 「标记完成」无论原来是草稿还是进行中，都置为已完成；
+/// 「提交上传」时草稿转为进行中，其他状态保持不变；普通保存保持当前状态。
+RecordStatus statusAfterSave(RecordStatus current, {required bool submitUpload, required bool markClosed}) {
+  if (submitUpload) return current == RecordStatus.draft ? RecordStatus.open : current;
+  if (markClosed) return RecordStatus.closed;
+  return current;
+}
+
 extension SyncStatusX on SyncStatus {
   String get label => switch (this) {
         SyncStatus.local => '本地',

@@ -3,7 +3,7 @@
 面向现场部署与运维人员：首次安装、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移与故障排查。
 构建、打包、发版流程见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)；日常操作见 [USER_GUIDE.md](USER_GUIDE.md)。
 
-当前版本：`v1.0.17`（本手册随版本发布同步更新）。
+当前版本：`v2.0.0`（本手册随版本发布同步更新）。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```powershell
 Get-FileHash .\ProblemLedger-win-x64.exe -Algorithm SHA256
-Get-FileHash .\ProblemLedger-android-v1.0.17.apk -Algorithm SHA256
+Get-FileHash .\ProblemLedger-android-v2.0.0.apk -Algorithm SHA256
 # 与 Release 页的 SHA256SUMS-*.txt 内容比对
 ```
 
