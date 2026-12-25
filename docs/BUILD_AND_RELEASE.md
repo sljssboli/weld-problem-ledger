@@ -296,8 +296,12 @@ Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs" -Method Pos
 CI 会写入 `mobile/android/app/keystore.jks` 与 `mobile/android/key.properties`，`mobile/android/app/build.gradle.kts` 检测到后者即启用 `signingConfigs.release`；本地构建时也可自行放置同名未入库文件（`*.jks`、`key.properties` 已在 `.gitignore`）。
 
 **签名方案**：`build.gradle.kts` 的 release 构建强制同时启用 **v1（JAR：`META-INF/*.RSA`/`*.SF`）+ v2 + v3** 签名。
-`minSdk 26` 时 AGP 默认只写 v2，部分旧设备/国产 ROM 的安装器只认 v1，会提示“安装包没有签名文件”（v2-only 包在 `META-INF/` 下没有任何签名文件）。
+`minSdk 26` 时 AGP 默认只写 v2，v1.0.16 起三种签名齐全（`X-Android-APK-Signed: 2, 3`），兼容只认 v1 的旧安装器。
 校验方法：解压 APK 看是否有 `META-INF/CERT.SF`、`META-INF/CERT.RSA`，或 `apksigner verify --print-certs --verbose <apk>` 应同时列出 v1/v2/v3。
+
+**重要（实测结论，2026-12-25 一加 15T / ColorOS 17.0.2）**：国产 ROM 在**覆盖安装签名不同的 APK** 时会报 **“解析失败：安装包没有签名文件”**——文案有误导性，实际是旧版与新版签名证书不一致（不是真的没签名）。
+因为未配置正式签名时 CI 每次构建都现生成 debug keystore，**装了新 APK 后下次升级必须先卸载旧版**（卸载会清本机未上传记录，先“上传待传记录”/“导出本机台账”）。
+想直接覆盖升级，就按 §4.5 配置固定的 `ANDROID_KEYSTORE_*` Secrets（之后每个版本都用同一张证书签名）。
 
 ---
 
@@ -343,7 +347,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 | `npm.ps1 因为在此系统上禁止运行脚本` | 执行策略限制：用 `node.exe <npm-cli.js> run build`，或 `powershell -ExecutionPolicy Bypass -File ...` |
 | CI 的 `flutter analyze` 失败（exit 1） | 仓库分析要求 0 issues（warning/info 也算），本地先跑 `flutter analyze` 清零 |
 | 新 APK 装不上（解析包错误/签名不一致） | 未配置正式签名，每次 CI 用不同 debug 签名：先卸载旧版 |
-| 安装提示“安装包没有签名文件” | v1.0.15 及更早的 APK 只有 v2 签名：v1.0.16 起强制 v1+v2+v3；旧包可在手机 `META-INF/` 下确认无 `CERT.RSA`。另需手机 Android ≥ 8.0（minSdk 26） |
+| 安装提示“安装包没有签名文件” | 一加/OPPO ColorOS 17 实测：**覆盖安装签名不同的包**会报这条（文案误导，实为签名不一致）。CI 未配正式签名时每次用新 debug 证书 → 先卸载旧版再装；或按 §4.5 配固定签名 Secrets。另：v1.0.15 及更早只有 v2 签名，v1.0.16 起为 v1+v2+v3；手机需 Android ≥ 8.0（minSdk 26） |
 | 改 Web 后本地 exe 页面没变 | 没重新 `npm run build` 或没把 `server/wwwroot/index.html` 一起提交 |
 | 手机扫描不到服务端 | Windows 防火墙未放行入站 TCP 17860（见 §5.1）；服务端需在同一局域网/热点 |
 | 手机提示配对码无效 | 6 位配对码一次性、5 分钟有效；在 PC 端“生成配对码”重新生成 |

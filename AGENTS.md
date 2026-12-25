@@ -47,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 2. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
 3. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
 4. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。
-5. 未配置 Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS`）时 CI 用 debug 签名 → 新 APK 安装前需卸载旧版（签名不同）。release 构建强制 v1(JAR)+v2+v3 三种签名（`mobile/android/app/build.gradle.kts`）：只写 v2 时部分旧设备/国产 ROM 安装器会提示“安装包没有签名文件”。
+5. 未配置 Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS`）时 CI 每次用不同 debug 签名 → 新 APK 安装前需卸载旧版（签名不同）。**ColorOS 17 等国产 ROM 覆盖安装签名不同的包时提示的是“解析失败：安装包没有签名文件”（误导文案，不是真没签名）**。release 构建强制 v1(JAR)+v2+v3 三种签名（`mobile/android/app/build.gradle.kts`）。
 
 ## 必须保持的行为约定（改代码前先看）
 
