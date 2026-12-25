@@ -88,6 +88,7 @@
 | 新增：PC 工作台“数据目录”（顶部标签 + 探针面板“更改数据目录…”）可修改/保存数据目录并迁移现有数据 | 隔离实例实测：从配置指针目录启动 → 界面更改为新目录并迁移（ledger.db+16 张照片+2 个证书文件、写指针与审计）→ 重启后按新目录运行（7 条记录正常）→ “恢复默认数据目录”清除指针；`DataDirServiceTests` 7 例 | 通过 |
 | 修复：管理员在 PC 端无法把记录状态改为关闭（历史记录所属归属选项已被删除/停用，或历史记录无归属时保存被拦） | 隔离实例浏览器实测：`机舱60大勾销`（归属 `own-process` 已删除）改“已完成”保存成功（v1→v2，归属保留显示“原归属（已停用/删除）”）；`vghhhhjjn`（历史无归属）改“已完成”保存成功（v2→v3）；新增 `RecordsServiceTests` 4 例（归属被删/线体停用原值不变可改状态、改选已删除归属仍 400、历史无归属改状态成功） | 通过 |
 | 修复：Android APK 安装提示“解析失败：安装包没有签名文件” | ① `mobile/android/app/build.gradle.kts` release 分支强制 `enableV1Signing/enableV2Signing/enableV3Signing`；② 下载 v1.0.16 APK 逐项验签：`META-INF/CERT.SF`+`CERT.RSA`（`X-Android-APK-Signed: 2, 3`）、签名块 v2（`0x7109871a`）+v3（`0xf05368c0`）均存在且密码学验证通过（v2/v3 内容摘要匹配、v1 清单摘要匹配）、SHA-256 与 `SHA256SUMS-android.txt` 一致；③ **真机实测**（一加 15T / ColorOS 17.0.2）：该机已装 v1.0.1（旧的 CI debug 证书），覆盖安装 v1.0.15/v1.0.16 都报此文案；**卸载旧版后再装 v1.0.16 成功**（“安装完成”，版本 1.0.16）。结论：ColorOS 把“覆盖安装签名不一致”显示成“没有签名文件” | 通过（真机安装成功，根因已确认为签名不一致而非缺签名） |
+| 修复：正式签名（`ANDROID_KEYSTORE_*` Secrets）路径解析（`storeFile` 由 `rootProject` 解析成 `mobile/android/keystore.jks`，而 CI 写到 `mobile/android/app/keystore.jks`，配置 Secrets 后构建会找不到 keystore） | `build.gradle.kts` 改为两处都能解析 `storeFile`，`signingConfigs.release` 与 debug 兜底分支统一用 `useReleaseKeystore` 判断，并支持可选 `storeType`（默认 PKCS12）；本地已用 keytool 17 生成正式 keystore（CN=ProblemLedger，RSA 2048，SHA256withRSA，30 年） | Gradle 逻辑静态复核通过；Kotlin DSL 实构建需配置 Secrets 后由 CI 验证 |
 
 ---
 

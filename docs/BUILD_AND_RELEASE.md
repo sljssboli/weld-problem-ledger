@@ -293,7 +293,19 @@ Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs" -Method Pos
 | `ANDROID_KEY_PASSWORD` | keyPassword |
 | `ANDROID_KEY_ALIAS` | keyAlias |
 
-CI 会写入 `mobile/android/app/keystore.jks` 与 `mobile/android/key.properties`，`mobile/android/app/build.gradle.kts` 检测到后者即启用 `signingConfigs.release`；本地构建时也可自行放置同名未入库文件（`*.jks`、`key.properties` 已在 `.gitignore`）。
+CI 会写入 `mobile/android/app/keystore.jks` 与 `mobile/android/key.properties`，`mobile/android/app/build.gradle.kts` 检测到后者（且 keystore 文件确实存在）即启用 `signingConfigs.release`；`storeFile` 相对 `mobile/android` 或 `mobile/android/app` 都能解析（CI 写的是后者）。本地构建时也可自行放置同名未入库文件（`*.jks`、`*.p12`、`key.properties` 已在 `.gitignore`）。
+
+`key.properties` 字段：`storeFile` / `storePassword` / `keyPassword` / `keyAlias`，可选 `storeType`（默认 `PKCS12`，keytool 17 的默认格式；放 JKS 时写 `storeType=JKS`）。生成 keystore 的模板命令：
+
+```bash
+keytool -genkeypair -v -keystore keystore.jks -storetype PKCS12 -alias problemledger \
+  -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 10950 \
+  -dname "CN=ProblemLedger, O=ProblemLedger, C=CN" \
+  -storepass '<storePassword>' -keypass '<同一个密码>'
+base64 -w0 keystore.jks > keystore.b64   # 填到 ANDROID_KEYSTORE_BASE64
+```
+
+> 首次从 debug 签名切换到正式签名的那一版，APK 证书会变 → 仍需先卸载旧版一次；之后各版本同证书可直接覆盖升级。keystore 与密码务必离线备份（丢失后无法再覆盖升级）。
 
 **签名方案**：`build.gradle.kts` 的 release 构建强制同时启用 **v1（JAR：`META-INF/*.RSA`/`*.SF`）+ v2 + v3** 签名。
 `minSdk 26` 时 AGP 默认只写 v2，v1.0.16 起三种签名齐全（`X-Android-APK-Signed: 2, 3`），兼容只认 v1 的旧安装器。

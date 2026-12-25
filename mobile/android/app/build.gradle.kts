@@ -16,6 +16,15 @@ if (hasReleaseKeystore) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
+// storeFile 可相对 mobile/android（rootProject）或 mobile/android/app（本模块）放置，两处都能找到
+val releaseKeystoreFile: java.io.File? = if (hasReleaseKeystore) {
+    val name = keystoreProperties["storeFile"] as String
+    rootProject.file(name).takeIf { it.exists() } ?: file(name)
+} else {
+    null
+}
+val useReleaseKeystore = releaseKeystoreFile != null && releaseKeystoreFile.exists()
+
 android {
     namespace = "com.weldledger.problem_ledger_app"
     compileSdk = flutter.compileSdkVersion
@@ -41,12 +50,14 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
+        if (useReleaseKeystore) {
             create("release") {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+                storeFile = releaseKeystoreFile
                 storePassword = keystoreProperties["storePassword"] as String
+                // keytool 默认生成 PKCS12；如放的是 JKS 可在 key.properties 里加 storeType=JKS
+                storeType = (keystoreProperties["storeType"] as String?) ?: "PKCS12"
             }
         }
     }
@@ -60,7 +71,7 @@ android {
 
     buildTypes {
         release {
-            val releaseSigning = if (hasReleaseKeystore) {
+            val releaseSigning = if (useReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
