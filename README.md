@@ -1,4 +1,4 @@
-﻿# 焊装现场问题台账系统 v1.0
+# 焊装现场问题台账系统 v1.0
 
 按《焊装现场问题台账系统_开发文档_v1.5》实现的完整工程：
 
@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 
 ```powershell
 # 升版本 → 本地验证 → 提交 → 打 tag vX.Y.Z → 推送（CI 自动构建 APK + exe 并发布 GitHub Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.15 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.16 -Push
 
 # 仅本地验证（web 构建 + dotnet test + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
