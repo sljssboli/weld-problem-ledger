@@ -24,4 +24,4 @@ APK 由 GitHub Actions 构建并发布到 Release（见 `.github/workflows/build
 
 ## 版本号
 
-- `pubspec.yaml` 的 `version`（如 `1.0.11+12`）与 `lib/globals.dart` 的 `appVersion` 保持一致。
+- `pubspec.yaml` 的 `version`（`X.Y.Z+N`，发布时由 `scripts/release.ps1` 同步）与 `lib/globals.dart` 的 `appVersion` 保持一致。

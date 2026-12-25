@@ -1,0 +1,357 @@
+# 打包、发布与分发工作流（Agent 操作手册）
+
+本文档记录本仓库当前真实的构建、打包、发布、分发流程，供后续 Agent 直接照做。
+所有命令均以仓库根目录为工作目录（Windows PowerShell）。
+
+- 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
+- 当前版本：`v1.0.12`
+- 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
+
+---
+
+## 0. 速查（最常用）
+
+```powershell
+# 本地验证（改动后必跑，CI 会跑同样的检查）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
+
+# 完整发布：升版本 → 验证 → 提交 → 打 tag → 推送（触发 GitHub Actions 构建 APK + exe 并发布 Release）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+
+# 只发布本地 Windows 单 exe（不升版本、不推送）
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
+
+# 看 CI 结果（本机无 gh CLI，用 REST）
+$cred = "protocol=https`nhost=github.com`npath=sljssboli/weld-problem-ledger.git`n`n" | git credential fill
+$tok  = ($cred | Select-String '^password=(.+)$').Matches[0].Groups[1].Value
+$h    = @{ Authorization = "Bearer $tok"; 'User-Agent' = 'ps' }
+Invoke-RestMethod -Uri 'https://api.github.com/repos/sljssboli/weld-problem-ledger/actions/runs?per_page=5' -Headers $h |
+  Select-Object -ExpandProperty workflow_runs | Select-Object id, head_branch, status, conclusion, created_at
+```
+
+---
+
+## 1. 组成与工具链
+
+| 目录 | 产物 | 由谁构建 |
+|---|---|---|
+| `server/` | `ProblemLedger.exe`（win-x64 自包含单文件，WinExe + WinForms 托盘，无命令行窗口；内嵌 `server/wwwroot` 的 React SPA） | 本地 `dotnet publish` 或 CI `windows` job |
+| `web/` | Vite 构建输出到 `server/wwwroot/`（`index.html` 入库跟踪，`assets/` 被 `.gitignore` 忽略，由 CI 重建） | 本地 `npm run build` 或 CI |
+| `mobile/` | `ProblemLedger-android-v<版本>.apk`（Android 离线 APP） | **只能由 CI `android` job 构建**（本机无 Android SDK） |
+| `tests/ProblemLedger.Server.Tests` | 服务端单元测试（xUnit，目标框架 `net10.0-windows`） | 本地 / CI |
+| `scripts/` | `release.ps1`（发布）、`publish.ps1`（单 exe）、`smoke.ps1`（接口冒烟） | — |
+
+版本要求：
+
+- .NET SDK 10（当前 10.0.400），服务端 `TargetFramework=net10.0-windows`、`OutputType=WinExe`、`UseWindowsForms=true`
+- Node.js 22（当前 22.12.0），Web 为 React 19 + TypeScript + Vite + AG Grid Community
+- Flutter 3.50.4 / Dart 3.14.4；CI 使用 Java 17 (temurin)
+- CI 结果发布用 `softprops/action-gh-release@v2`
+
+### 本机（D:\6666）工具路径约定
+
+本机没有把 flutter/node 加入系统 PATH，Agent 直接使用以下绝对路径或先设置环境变量：
+
+```powershell
+$flutter = 'D:\6666\.tools\flutter\flutter\bin\flutter.bat'
+$env:PUB_CACHE = 'D:\6666\.tools\pub-cache'
+$node    = 'D:\6666\.tools\node\node-v22.12.0-win-x64\node.exe'
+$npmcli  = 'D:\6666\.tools\node\node-v22.12.0-win-x64\node_modules\npm\bin\npm-cli.js'
+# PowerShell 执行策略禁止 npm.ps1，因此用 node.exe 直接调 npm-cli.js：
+$env:Path = 'D:\6666\.tools\node\node-v22.12.0-win-x64;' + $env:Path
+& $node $npmcli run build      # 在 web/ 下执行
+```
+
+`scripts/release.ps1` 会自动探测 `flutter` / `dotnet` / `node`（PATH 优先，其次上面这些默认位置），无需手工设置。
+
+---
+
+## 2. 版本号规则（三处必须同步）
+
+| 文件 | 内容 | 说明 |
+|---|---|---|
+| `mobile/pubspec.yaml` | `version: X.Y.Z+N` | `+N` 为本地构建号，每次发布 +1（CI 会用 tag 重算，见下） |
+| `mobile/lib/globals.dart` | `const String appVersion = 'X.Y.Z';` | 手机端显示/上报版本 |
+| `server/ProblemLedger.Server.csproj` | `<Version>X.Y.Z</Version>` | 经 `server/Domain/AppInfo.cs` 输出到 `/api/v1/probe`、`/api/admin/probe`、启动日志 |
+
+CI 的 Android job 用 tag 名（或 `workflow_dispatch` 输入）推导：
+
+- `versionName = 去掉 v 的 tag，例如 1.0.13`
+- `versionCode = major*10000 + minor*100 + patch`（如 `1.0.13 → 10013`）
+- 通过 `flutter build apk --release --build-name=... --build-number=...` 覆盖
+
+> 推荐用 `scripts\release.ps1 -Version 1.0.13` 自动同步这三处，避免漏改。
+
+---
+
+## 3. 本地构建
+
+### 3.1 Web（必须在服务端发布之前）
+
+```powershell
+cd web
+npm ci            # 或 npm install
+npm run build     # 产物：server/wwwroot/index.html + assets/index-<hash>.js|css
+```
+
+- `server/wwwroot/index.html` **已入库**（每次构建会变 hash，需要提交）；`server/wwwroot/assets/` 在 `.gitignore` 中，CI 的 windows job 会先 `npm run build` 再 publish，本地发布则使用本机已生成的 assets。
+- 只改了服务端代码时可以不重建 Web，但 `server/wwwroot/index.html` 引用旧 hash 时本地 exe 仍可用（前提是 assets 目录仍在）。
+
+### 3.2 服务端单元测试
+
+```powershell
+dotnet test tests\ProblemLedger.Server.Tests -v q --nologo
+```
+
+### 3.3 Windows 单 exe 发布
+
+```powershell
+# 如果改过 csproj / 版本号 / TFM，先 restore（否则报 NETSDK1047: 资产文件没有 net10.0-windows/win-x64 的目标）
+dotnet restore server\ProblemLedger.Server.csproj -r win-x64 -v q
+
+# 方式 A：脚本
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
+
+# 方式 B：等价命令
+dotnet publish server/ProblemLedger.Server.csproj -c Release -r win-x64 `
+  --self-contained true -p:PublishSingleFile=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+  -p:PublishTrimmed=false -o publish
+```
+
+产物：`publish\ProblemLedger.exe`（约 70MB）。`publish/` 整体被 git 忽略。
+
+### 3.4 手机端分析/测试
+
+```powershell
+cd mobile
+& $flutter pub get
+& $flutter analyze     # 必须 "No issues found!"：warning/info 也会让 CI 退出码 1
+& $flutter test
+```
+
+本地不构建 APK（无 Android SDK）；APK 一律交给 GitHub Actions。
+
+### 3.5 接口冒烟（可选，改动服务端接口后建议跑）
+
+`scripts\smoke.ps1` 会调用 `/api/admin/setup`，**只能对全新数据目录的实例跑**：
+
+```powershell
+# 1) 停掉正在占端口的服务，用临时数据目录 + 无托盘方式启动
+Stop-Process -Id <旧PID> -Force -ErrorAction SilentlyContinue
+Remove-Item D:\6666\tmp-smoke-data -Recurse -Force -ErrorAction SilentlyContinue
+$p = Start-Process -FilePath 'D:\6666\ProblemLedger\publish\ProblemLedger.exe' `
+  -ArgumentList '--no-open','--no-tray','--data-dir','D:\6666\tmp-smoke-data' `
+  -WorkingDirectory 'D:\6666\ProblemLedger\publish' -PassThru
+Start-Sleep -Seconds 5
+
+# 2) 跑冒烟
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1    # 期望最后输出 FAILURES: 0
+
+# 3) 清理并重启正式实例（见 §5.2）
+Stop-Process -Id $p.Id -Force
+Remove-Item D:\6666\tmp-smoke-data -Recurse -Force
+```
+
+---
+
+## 4. 发布（GitHub Actions → GitHub Release）
+
+### 4.1 CI 工作流 `.github/workflows/build.yml`
+
+触发：
+
+- `push` tag `v*` → 构建两个 job 并创建/更新 GitHub Release
+- `workflow_dispatch`（可填 `version` 输入，留空为 `0.0.0-ci`）→ 只构建 artifact，不建 Release
+
+Job：
+
+| job | runner | 步骤 | 产物（artifact） |
+|---|---|---|---|
+| `android` | ubuntu-latest | Java 17 + Flutter 3.50.4 → 解析版本 → 可选写入 keystore → `flutter pub get/analyze/test` → `flutter build apk --release` → 重命名 + sha256 | `android-apk`: `ProblemLedger-android-v<ver>.apk`、`SHA256SUMS-android.txt` |
+| `windows` | windows-latest | Node 22 → `npm ci && npm run build` → .NET 10 → `dotnet test` → `dotnet publish` 单文件 → 重命名 + sha256 | `windows-exe`: `ProblemLedger-win-x64.exe`、`SHA256SUMS-windows.txt` |
+| `release` | ubuntu-latest | 仅 `refs/tags/v*`；下载两个 artifact → `softprops/action-gh-release@v2`（自动生成 Release Notes） | GitHub Release 4 个资产 |
+
+### 4.2 标准发布步骤（推荐用脚本）
+
+```powershell
+# 1) 确认工作区干净、验证通过
+git status --short
+
+# 2) 升版本 + 本地验证 + 提交 + 打 tag + 推送
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+
+# 3) 等待 CI（约 5~8 分钟）并确认 Release 资产（脚本会打印链接）
+#    Actions:  https://github.com/sljssboli/weld-problem-ledger/actions
+#    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v1.0.13
+```
+
+脚本行为：改三处版本号 → 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z`。
+`git push` 因网络失败时，脚本会自动回退到 GitHub REST API 推送（见 §4.4）。
+
+常用开关：
+
+| 开关 | 作用 |
+|---|---|
+| `-Version 1.0.13` | 指定版本（不带 `v`）；省略时按 `-Bump patch|minor|major` 自动递增 |
+| `-Push` | 验证通过后提交、打 tag 并推送（不加只做本地版本同步+提交前的验证/提交） |
+| `-VerifyOnly` | 只做本地验证，不改任何文件 |
+| `-SkipVerify` | 跳过 web/dotnet/flutter 验证（仅改版本时用） |
+| `-SkipWebBuild` | 跳过 `npm run build` |
+| `-NoTag` | 不创建 tag（不触发 CI 发布） |
+| `-DryRun` | 只打印将要执行的动作 |
+
+### 4.3 手动发布（脚本不可用时）
+
+```powershell
+# 1) 改 3 处版本号：mobile/pubspec.yaml(X.Y.Z+N)、mobile/lib/globals.dart、server/ProblemLedger.Server.csproj
+# 2) 重建 Web 使 server/wwwroot/index.html 与代码一致，并跑验证（§3）
+# 3) 提交
+git add -A
+git commit -m "chore(release): v1.0.13" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+# 4) 打 tag 并推送（推送 tag 才会触发 CI 与 Release）
+git tag v1.0.13
+git push origin main
+git push origin v1.0.13
+```
+
+等待并校验：
+
+```powershell
+# 轮询 run 状态（替换 <runId>；可通过 actions/runs 列表按 head_branch=v1.0.13 找到）
+# 完成后确认 Release 4 个资产
+$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/sljssboli/weld-problem-ledger/releases/tags/v1.0.13' -Headers $h
+$rel.assets | ForEach-Object { $_.name + '  ' + [math]::Round($_.size/1MB,1) + 'MB' }
+```
+
+期望 4 个资产：`ProblemLedger-android-v1.0.13.apk`（约 61MB）、`ProblemLedger-win-x64.exe`（约 70MB）、`SHA256SUMS-android.txt`、`SHA256SUMS-windows.txt`。
+
+### 4.4 网络受限时的回退（github.com:443 不通但 api.github.com 可用）
+
+本机历史常见现象：`git push` 报 `Failed to connect to github.com:443 after ...`，但 `api.github.com` 可访问。
+此时用 REST API 以「单个提交」方式推送本地 HEAD 改动，并创建/更新 tag（`scripts/release.ps1` 已内置此回退）：
+
+```powershell
+$cred = "protocol=https`nhost=github.com`npath=sljssboli/weld-problem-ledger.git`n`n" | git credential fill
+$tok  = ($cred | Select-String '^password=(.+)$').Matches[0].Groups[1].Value
+$h    = @{ Authorization = "Bearer $tok"; 'User-Agent' = 'ps' }
+$repo = 'sljssboli/weld-problem-ledger'
+
+# 1) 逐个文件上传 blob（内容取本地工作区）
+$files = git show --name-only --pretty=format: HEAD | Where-Object { $_ }
+$entries = @()
+foreach ($f in $files) {
+  $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD $f)))
+  $blob = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/blobs" -Method Post -Headers $h `
+            -ContentType 'application/json' -Body (@{ content = $b; encoding = 'base64' } | ConvertTo-Json)
+  $entries += @{ path = $f; mode = '100644'; type = 'blob'; sha = $blob.sha }
+}
+
+# 2) 以远端 main 为父提交创建 tree / commit
+$parent   = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/main" -Headers $h
+$tree     = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/trees" -Method Post -Headers $h `
+              -ContentType 'application/json' -Body (@{ base_tree = $parent.commit.tree.sha; tree = $entries } | ConvertTo-Json -Depth 5)
+$msg      = (git log -1 --pretty=%B)
+$commit   = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/commits" -Method Post -Headers $h `
+              -ContentType 'application/json' -Body (@{ message = $msg; tree = $tree.sha; parents = @($parent.sha) } | ConvertTo-Json)
+Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs/heads/main" -Method Patch -Headers $h `
+  -ContentType 'application/json' -Body (@{ sha = $commit.sha; force = $false } | ConvertTo-Json) | Out-Null
+
+# 3) 创建 tag ref（v1.0.13 不存在时）
+$tagObj = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/tags" -Method Post -Headers $h `
+            -ContentType 'application/json' -Body (@{ tag = 'v1.0.13'; message = 'v1.0.13'; object = $commit.sha; type = 'commit' } | ConvertTo-Json)
+Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs" -Method Post -Headers $h `
+  -ContentType 'application/json' -Body (@{ ref = 'refs/tags/v1.0.13'; sha = $tagObj.sha } | ConvertTo-Json) | Out-Null
+```
+
+注意：
+
+- API 推送产生的提交 SHA 与本机不同（内容一致）。推送后本地执行 `git fetch origin` 再 `git reset --hard origin/main`（或保留本地并后续强制对齐）以保持同步；本地再 `git tag -f v1.0.13` 可选。
+- 若本地 `main` 落后于远端（多个未推送提交），此法只推送「HEAD 提交改动的文件」，适用于「单次提交即发布」的场景；多提交时请先 `git fetch origin && git rebase origin/main` 后再发布。
+- **重跑 CI**：没有 `actions:write` 权限时不能点 Re-run，可新建同名 tag 对象并强制更新 ref：
+  ```powershell
+  $tagObj = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/tags" -Method Post -Headers $h `
+              -ContentType 'application/json' -Body (@{ tag = 'v1.0.13'; message = 'v1.0.13'; object = $commitSha; type = 'commit' } | ConvertTo-Json)
+  Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs/tags/v1.0.13" -Method Patch -Headers $h `
+    -ContentType 'application/json' -Body (@{ sha = $tagObj.sha; force = $true } | ConvertTo-Json) | Out-Null
+  ```
+
+### 4.5 可选：正式签名（固定签名，支持覆盖升级）
+
+未配置时 CI 用 **debug 签名** 构建 release APK，每次构建签名不同 → **安装新 APK 前必须先卸载旧版**。
+
+需要支持「直接覆盖升级」时，在仓库 Secrets 配置：
+
+| Secret | 说明 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | keystore（jks）文件的 base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | storePassword |
+| `ANDROID_KEY_PASSWORD` | keyPassword |
+| `ANDROID_KEY_ALIAS` | keyAlias |
+
+CI 会写入 `mobile/android/app/keystore.jks` 与 `mobile/android/key.properties`，`mobile/android/app/build.gradle.kts` 检测到后者即启用 `signingConfigs.release`；本地构建时也可自行放置同名未入库文件（`*.jks`、`key.properties` 已在 `.gitignore`）。
+
+---
+
+## 5. 分发与运行
+
+### 5.1 分发链接（GitHub Release）
+
+```
+https://github.com/sljssboli/weld-problem-ledger/releases/tag/v<X.Y.Z>
+https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk
+https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-win-x64.exe
+```
+
+- 手机：安装 APK → 卸载旧版（debug 签名时）→ “服务器”页扫描局域网服务端 → 输入 PC 端生成的 6 位配对码 → 自动缓存主数据；之后离线记录，手动上传（上传/检查状态时按 `server_id` + 证书指纹自动找回 IP 变化的已配对服务器）。
+- PC：运行 `ProblemLedger-win-x64.exe`，无命令行窗口，收敛为系统托盘图标；双击托盘图标/右键“打开本机工作台”打开 `http://127.0.0.1:17861`；右键“退出服务（关闭进程）”停止服务。首次运行（未设置管理员密码）会自动打开浏览器引导设置密码。**不要把管理员密码写进仓库或文档。**
+- 手机接入需在 Windows 防火墙放行入站 TCP **17860**（专用网络）：
+  ```powershell
+  New-NetFirewallRule -DisplayName "ProblemLedger LAN 17860" -Direction Inbound -Protocol TCP -LocalPort 17860 -Action Allow -Profile Any
+  ```
+
+### 5.2 服务端运行参数
+
+| 参数 / 环境变量 | 作用 |
+|---|---|
+| `--data-dir <目录>` / `PROBLEMLEDGER_DATA_DIR` | 指定数据目录；默认 exe 同目录 `data/`（不可写时回退 `%LOCALAPPDATA%\ProblemLedger\data`） |
+| `--no-open` | 启动时不打开浏览器（已初始化过的数据目录默认不打开） |
+| `--open` | 强制启动时打开浏览器 |
+| `--no-tray` | 不创建托盘图标（调试 / 无桌面 / 自动化测试用） |
+
+- 监听：`https://0.0.0.0:17860`（手机/局域网，自签证书 + 指纹固定）+ `http://127.0.0.1:17861`（本机工作台，内嵌 SPA）。
+- 运行数据：`data/ledger.db`（SQLite WAL）、`data/photos/`、`data/certs/`、`data/backups/`、日志 `data/logs/server.log`（超 5MB 轮转为 `server.old.log`）。
+- 单实例互斥（按数据目录）：重复启动 exe 会打开工作台后退出；重启前先 `Stop-Process -Id <PID> -Force`。
+- 后台/无人值守启动：`Start-Process ... -ArgumentList '--no-open' -PassThru`（托盘版无窗口）；测试用 `--no-tray --no-open --data-dir <临时目录>`。
+
+---
+
+## 6. 常见问题（踩坑备忘）
+
+| 现象 | 原因与处理 |
+|---|---|
+| `NETSDK1047: 资产文件没有 net10.0-windows/win-x64 的目标` | 改过 csproj/版本后未 restore：`dotnet restore server\ProblemLedger.Server.csproj -r win-x64` 再 publish |
+| `npm.ps1 因为在此系统上禁止运行脚本` | 执行策略限制：用 `node.exe <npm-cli.js> run build`，或 `powershell -ExecutionPolicy Bypass -File ...` |
+| CI 的 `flutter analyze` 失败（exit 1） | 仓库分析要求 0 issues（warning/info 也算），本地先跑 `flutter analyze` 清零 |
+| 新 APK 装不上（解析包错误/签名不一致） | 未配置正式签名，每次 CI 用不同 debug 签名：先卸载旧版 |
+| 改 Web 后本地 exe 页面没变 | 没重新 `npm run build` 或没把 `server/wwwroot/index.html` 一起提交 |
+| 手机扫描不到服务端 | Windows 防火墙未放行入站 TCP 17860（见 §5.1）；服务端需在同一局域网/热点 |
+| 手机提示配对码无效 | 6 位配对码一次性、5 分钟有效；在 PC 端“生成配对码”重新生成 |
+| `scripts/smoke.ps1` 报 SETUP_COMPLETED | 数据目录已初始化：冒烟必须使用全新临时数据目录（§3.5） |
+| 服务端日志在哪 | WinExe 无控制台，`Console` 输出重定向到 `data/logs/server.log` |
+| 列表/卡片里出现 `line-cabin` 之类 ID | 前端/手机端应通过主数据名称映射显示（缓存来自 `/api/v1/bootstrap`） |
+| 主数据保存 500 | 前端 payload 必须 snake_case（后端 `JsonOpts` 为 SnakeCaseLower）；Dapper 匿名对象参数名必须与 SQL 占位符大小写完全一致 |
+| `**/data/` 误忽略手机源码 | `.gitignore` 只能写 `/data/`、`/server/data/`、`/publish/data/`（不要用 `**/data/`） |
+| 服务端被旧进程占用端口 / 文件锁 | 先 `Stop-Process -Id <PID> -Force`；`publish\data\ledger.db-wal` 在进程退出后自动合并 |
+
+---
+
+## 7. 发布检查清单
+
+- [ ] 版本号三处一致（`mobile/pubspec.yaml`、`mobile/lib/globals.dart`、`server/ProblemLedger.Server.csproj`）
+- [ ] `npm run build` 已执行，`server/wwwroot/index.html` 已更新
+- [ ] `dotnet test` 通过；`flutter analyze` 无 issues；`flutter test` 通过
+- [ ] 改过接口时：全新数据目录跑 `scripts/smoke.ps1` 得 `FAILURES: 0`
+- [ ] 本地 `publish\ProblemLedger.exe` 启动验证：探针 `/api/v1/probe` 版本号正确，工作台可打开
+- [ ] 提交 + tag `vX.Y.Z` 已推送；CI 两个 job 均 success；Release 有 4 个资产
+- [ ] 需要时在 Release 页/文档里给出 APK / exe 下载链接，并提醒 debug 签名需先卸载旧版

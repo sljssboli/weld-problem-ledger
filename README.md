@@ -10,6 +10,9 @@
 | `contracts/openapi.json` | 接口契约概要 |
 | `scripts/smoke.ps1` | 接口冒烟测试（配对、照片幂等、版本冲突、字段校验、报表、软删除恢复、审计等） |
 | `scripts/publish.ps1` | 单 exe 发布脚本（win-x64 自包含） |
+| `scripts/release.ps1` | 发布脚本：同步版本号 → 本地验证 → 提交 → 打 tag → 推送（git 失败回退 GitHub REST API） |
+| `docs/BUILD_AND_RELEASE.md` | 打包 / 发布 / 分发 / 运行参数 / 踩坑清单（Agent 操作手册） |
+| `AGENTS.md` | 给后续 Agent 的仓库入口说明与必守约定 |
 | `tests/ProblemLedger.Server.Tests` | 服务端单元测试（班次跨零点/边界、校验规则） |
 
 ## 快速开始（开发）
@@ -36,6 +39,18 @@ Windows 防火墙需放行“专用网络”入站 TCP 17860。
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 # 产物：publish\ProblemLedger.exe（自包含 win-x64 单文件）
 ```
+
+## 版本发布与分发（GitHub Actions → Release）
+
+```powershell
+# 升版本 → 本地验证 → 提交 → 打 tag vX.Y.Z → 推送（CI 自动构建 APK + exe 并发布 GitHub Release）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+
+# 仅本地验证（web 构建 + dotnet test + flutter analyze/test）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
+```
+
+完整流程（CI 触发条件、产物命名、可选正式签名、网络受限时的 REST API 推送回退、运行参数、踩坑清单）见 [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)；Agent 入口说明见 [AGENTS.md](AGENTS.md)。
 
 运行时数据在 exe 同目录 `data/`（数据库 `ledger.db`、`photos/`、`certs/`、`backups/`、`logs/`），服务日志写入 `data/logs/server.log`。
 启动后不显示命令行窗口，收敛为 Windows 系统托盘图标：双击托盘图标或右键“打开本机工作台”打开工作台；右键“退出服务（关闭进程）”停止服务端（首次运行尚未设置管理员密码时会自动打开浏览器）。

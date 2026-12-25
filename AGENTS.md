@@ -1,0 +1,65 @@
+# AGENTS.md — 给后续 Agent 的操作说明
+
+本仓库是「焊装现场问题台账系统」：ASP.NET Core (.NET 10) 服务端（内嵌 React SPA + 托盘 exe）、React/TS/AG Grid PC 工作台、Flutter Android 离线 APP。
+**构建、打包、发布、分发的完整流程与命令见 [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)**（遇到构建/发布相关任务先读它）。
+
+## 快速定位
+
+| 位置 | 内容 |
+|---|---|
+| `server/` | 服务端：`Program.cs`（WinExe 托盘入口 + 命令行开关）、`TrayApp.cs`（托盘图标/菜单）、`WebServerHost.cs`（Kestrel：HTTPS `0.0.0.0:17860` + HTTP `127.0.0.1:17861`）、`Api/ApiEndpoints.cs`（`/api/v1` 手机端 + `/api/admin` PC 端）、`Domain/`（校验、班次规则、模型、错误码、`AppInfo.cs` 版本）、`Infrastructure/`（SQLite 迁移、存储、证书、网络）、`Services/`（设备/记录/主数据/报表/AI/会话/设置/审计） |
+| `web/` | PC 工作台：`src/api.ts`（fetch 封装、CSRF、错误解析）、`src/components/Workbench.tsx`（Ribbon/AG Grid/详情抽屉/探针/报表/AI/审计/配对/主数据）、`RecordDrawer.tsx`、`RecordEditorModal.tsx`、`MasterDataModal.tsx`、`RecordsExport.tsx`、`ReclassifyModal.tsx` |
+| `mobile/` | Flutter APP：`lib/main.dart`（RootShell 三 Tab）、`lib/screens/`（记录列表/表单/服务器/设置）、`lib/services/`（`api_client.dart` 证书固定与令牌、`upload_service.dart` 上传/冲突、`scan_service.dart` 局域网扫描找回、`photo_service.dart`、`local_export_service.dart`、`card_renderer.dart`）、`lib/data/`（sqflite、`config_repository.dart`、`master_cache.dart`）、`lib/models/` |
+| `scripts/` | `release.ps1`（升版本+验证+提交+tag+推送，git 失败自动回退 REST API）、`publish.ps1`（本地单 exe 发布）、`smoke.ps1`（接口冒烟，需全新数据目录） |
+| `contracts/openapi.json` | 接口契约概要（改接口时同步更新） |
+| `tests/ProblemLedger.Server.Tests` | 服务端单元测试（xUnit，`net10.0-windows`） |
+| `docs/BUILD_AND_RELEASE.md` | **打包/发布/分发/运行参数/踩坑清单** |
+
+## 常用命令（仓库根目录，Windows PowerShell）
+
+```powershell
+# 一键本地验证（web 构建 + dotnet test + flutter analyze/test）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
+
+# 发布新版本（改 3 处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+
+# 只发布本地 Windows 单 exe（publish\ProblemLedger.exe）
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
+
+# 单元测试 / 冒烟（冒烟需全新数据目录的临时实例：--no-open --no-tray --data-dir <临时目录>）
+dotnet test tests\ProblemLedger.Server.Tests -v q --nologo
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
+```
+
+本机工具（若不在 PATH 则用绝对路径，脚本会自动探测）：
+`D:\6666\.tools\flutter\flutter\bin\flutter.bat`（`PUB_CACHE=D:\6666\.tools\pub-cache`）、
+`D:\6666\.tools\node\node-v22.12.0-win-x64\node.exe`（npm 用 `node.exe ...\node_modules\npm\bin\npm-cli.js`，因执行策略禁 `npm.ps1`）、
+`dotnet` 10.0.400。**本机无 Android SDK，APK 只能由 GitHub Actions 构建。**
+
+## 发布要点（详见 docs/BUILD_AND_RELEASE.md）
+
+1. 版本号必须三处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
+2. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
+3. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
+4. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。
+5. 未配置 Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS`）时 CI 用 debug 签名 → 新 APK 安装前需卸载旧版（签名不同）。
+
+## 必须保持的行为约定（改代码前先看）
+
+- **记录校验**：`工位 station_id`（自由文本，≤100 字）、`问题描述 problem`、`发生开始时间 occurred_start` 必填；线体、简单分析、处理过程、照片、结束时间选填；**时间不按“当前时间”校验**（开始/结束可任意修改），仅结束时间不得早于开始时间；每条最多 4 张照片。
+- **问题归属**（`ownership_id`）：选项来自主数据 `ownership_options`（PC 端“主数据配置”维护）；手机端/PC 端表单在已配置选项时为必选；记录接口返回 `ownershipId` / `ownershipName`。
+- **主数据**：线体 / 工位（历史兼容）/ 班次 / 班次规则 / 问题归属；`config_version` 递增后手机端 presence/上传时自动重新 `bootstrap`。`/api/v1/bootstrap` 与 `/api/v1/*` JSON 统一 **snake_case**（`ApiEndpoints.JsonOpts` 为 SnakeCaseLower+大小写不敏感读取），mobile 侧有 `normalizeMasterData` 兜底。
+- **时间与班次**：`occurred_start` 由服务端按 `shift_rule_sets`（按生效日期匹配、覆盖 24h、不重叠）计算 `business_date`/`shift`；跨零点后半段归前一天。
+- **同步模型**：照片先 `PUT /api/v1/photos/{sha256}`（内容寻址幂等），再 `POST /api/v1/records`（`expected_version` 乐观锁 + `Idempotency-Key`；冲突返回 409 `VERSION_CONFLICT`）。手机端联网动作全部由用户点击触发，无后台自动同步。
+- **安全**：管理员单密码（PBKDF2 120k）+ HttpOnly/SameSite=Strict Cookie + `X-CSRF-Token`；手机端自签证书指纹固定；AI Key 用 DPAPI 加密只写不读；所有删除为软删除并写审计。**不要把管理员密码、令牌、keystore 等敏感信息写入仓库或文档。**
+- **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>`；单实例互斥（重复启动只打开工作台）。
+- **前端/手机显示**：线体/工位/问题归属在列表与卡片中使用名称（来自主数据缓存），不要直接显示 ID；时间选择器需要 `flutter_localizations` 的 zh_CN delegates（`MaterialApp` 已配置）。
+
+## 提交与仓库惯例
+
+- 提交信息用 `type(scope): 英文或中文摘要`，并在末尾加：
+  `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`
+- 不要提交：`publish/`、`server/bin|obj`、`web/node_modules`、`mobile/build`、`*.db*`、`*.pfx/*.jks/key.properties`、`server/wwwroot/assets/`（`.gitignore` 已处理）；`server/wwwroot/index.html` 是例外，**需要提交**。
+- 改了接口/字段请同步更新 `contracts/openapi.json` 和 `README.md` 的“关键约定”。
+- 本机正在运行的测试实例（`publish\ProblemLedger.exe`）重启前先 `Stop-Process -Id <PID> -Force`，避免文件占用与端口冲突；测试完的临时数据目录（`D:\6666\tmp-*`）与临时脚本请清理。
