@@ -174,7 +174,11 @@ public class MasterDataService
             var id = (string)rs.id;
             rs.segments = conn.Query("SELECT * FROM shift_segments WHERE rule_set_id=@id ORDER BY start_minute", new { id }, tx).ToList();
         }
-        return new { lines, stations, shifts, ownership_options = ownershipOptions, shift_rule_sets = ruleSets };
+        return new
+        {
+            config_version = _db.GetConfigVersion(conn),
+            lines, stations, shifts, ownership_options = ownershipOptions, shift_rule_sets = ruleSets
+        };
     }
 
     private class ShiftRow

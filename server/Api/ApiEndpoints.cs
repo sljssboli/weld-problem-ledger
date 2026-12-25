@@ -45,7 +45,7 @@ public static class ApiEndpoints
         app.MapPost("/api/v1/pair", async (HttpContext ctx, DeviceService devices, SettingsService settings) =>
         {
             var req = await ReadJsonAsync<PairRequest>(ctx);
-            var ip = ctx.Connection.RemoteIpAddress?.ToString();
+            var ip = NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString());
             var result = devices.Pair(req, ip);
             return Results.Json(result);
         });
@@ -53,7 +53,7 @@ public static class ApiEndpoints
         app.MapMethods("/api/v1/presence", new[] { "GET", "POST" }, (HttpContext ctx, DeviceService devices, SettingsService settings, Db db) =>
         {
             var device = RequireDevice(ctx, devices);
-            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            devices.Touch(device, NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString()));
             return Results.Json(new
             {
                 server_time = TimeUtil.ServerLocalIso(DateTimeOffset.UtcNow),
@@ -68,7 +68,7 @@ public static class ApiEndpoints
         app.MapGet("/api/v1/bootstrap", (HttpContext ctx, DeviceService devices, MasterDataService master, SettingsService settings) =>
         {
             var device = RequireDevice(ctx, devices);
-            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            devices.Touch(device, NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString()));
             return Results.Json(new
             {
                 config_version = settings.ConfigVersion,
@@ -95,7 +95,7 @@ public static class ApiEndpoints
         app.MapPut("/api/v1/photos/{sha256}", async (HttpContext ctx, string sha256, DeviceService devices, PhotoStore photos) =>
         {
             var device = RequireDevice(ctx, devices);
-            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            devices.Touch(device, NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString()));
             if (sha256.Length != 64 || !sha256.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
                 throw ApiException.BadRequest("SHA-256 必须为 64 位小写十六进制。");
             var maxBytes = photos.MaxBytes;
@@ -130,14 +130,14 @@ public static class ApiEndpoints
             var rawBody = JsonSerializer.Serialize(input, JsonOpts);
             var requestHash = Db.Sha256Hex(rawBody);
             // 记录中的照片若未显式给 sha256，也校验
-            var result = records.SaveFromDevice(device, input, idemKey, ctx.Connection.RemoteIpAddress?.ToString(), requestHash);
+            var result = records.SaveFromDevice(device, input, idemKey, NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString()), requestHash);
             return Results.Json(result);
         });
 
         app.MapGet("/api/v1/records/{id}", (HttpContext ctx, string id, DeviceService devices, RecordsService records) =>
         {
             var device = RequireDevice(ctx, devices);
-            devices.Touch(device, ctx.Connection.RemoteIpAddress?.ToString());
+            devices.Touch(device, NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString()));
             var summary = records.GetForDevice(device, id);
             return Results.Json(summary);
         });
@@ -377,7 +377,7 @@ public static class ApiEndpoints
                 app_version = d.AppVersion,
                 paired_at = d.PairedAt,
                 last_seen_at = d.LastSeenAt,
-                last_ip = d.LastIp,
+                last_ip = NetworkUtil.NormalizeIp(d.LastIp),
                 revoked_at = d.RevokedAt,
                 upload_count = d.UploadCount,
                 status = !string.IsNullOrEmpty(d.RevokedAt) ? "已撤销"
@@ -396,7 +396,7 @@ public static class ApiEndpoints
 
         // ---------- 探针 ----------
         app.MapGet("/api/admin/probe", (HttpContext ctx, SessionService sessions, SettingsService settings, DeviceService devices,
-            AppPaths paths, MasterDataService master, CertificateStore certs) =>
+            AppPaths paths, MasterDataService master, CertificateStore certs, DataDirInfo dataDirInfo) =>
         {
             RequireAdmin(ctx, sessions);
             var db = ctx.RequestServices.GetRequiredService<Db>();
@@ -423,6 +423,8 @@ public static class ApiEndpoints
                 local_port = settings.LocalPort,
                 uptime_seconds = (long)(now - System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime()).TotalSeconds,
                 data_dir = paths.DataDir,
+                data_dir_source = dataDirInfo.Source,
+                data_dir_changeable = dataDirInfo.Source is not ("arg" or "env"),
                 disk_free_bytes = freeBytes,
                 disk_warn = freeBytes < 5L * 1024 * 1024 * 1024,
                 total_records = totalRecords,
@@ -437,7 +439,7 @@ public static class ApiEndpoints
                     platform = d.Platform,
                     app_version = d.AppVersion,
                     last_seen_at = d.LastSeenAt,
-                    last_ip = d.LastIp,
+                    last_ip = NetworkUtil.NormalizeIp(d.LastIp),
                     upload_count = d.UploadCount,
                     paired_at = d.PairedAt,
                     revoked_at = d.RevokedAt,
@@ -543,6 +545,32 @@ public static class ApiEndpoints
             return Results.Json(ai.ListRuns());
         });
 
+        // ---------- 数据目录 ----------
+        app.MapGet("/api/admin/data-dir", (HttpContext ctx, SessionService sessions, DataDirService dataDir) =>
+        {
+            RequireAdmin(ctx, sessions);
+            return Results.Json(dataDir.GetInfo());
+        });
+
+        app.MapPost("/api/admin/data-dir", async (HttpContext ctx, SessionService sessions, DataDirService dataDir) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<DataDirChangeInput>(ctx);
+            return Results.Json(dataDir.Change(body, admin.ActorId));
+        });
+
+        app.MapPost("/api/admin/data-dir/pick", (HttpContext ctx, SessionService sessions, AppPaths paths) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
+            return Results.Json(new { path = PickFolder(paths.DataDir) });
+        });
+
+        app.MapPost("/api/admin/data-dir/reset", (HttpContext ctx, SessionService sessions, DataDirService dataDir) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            return Results.Json(dataDir.Reset(admin.ActorId));
+        });
+
         // ---------- 备份 ----------
         app.MapPost("/api/admin/backup", (HttpContext ctx, SessionService sessions, AppPaths paths, Db db, SettingsService settings) =>
         {
@@ -619,6 +647,35 @@ public static class ApiEndpoints
         var device = devices.Authenticate(token);
         if (device == null) throw ApiException.Unauthorized("设备令牌无效或已被撤销，请重新配对。");
         return device;
+    }
+
+    /// <summary>在服务端 PC 上弹出系统“选择文件夹”对话框，返回用户选择的目录（取消/无桌面会话返回 null）。</summary>
+    private static string? PickFolder(string? initialDir)
+    {
+        string? picked = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var dlg = new System.Windows.Forms.FolderBrowserDialog
+                {
+                    Description = "选择数据存放目录（建议选择本机非系统盘的空文件夹）",
+                    UseDescriptionForTitle = true,
+                    ShowNewFolderButton = true
+                };
+                if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir)) dlg.SelectedPath = initialDir;
+                if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK) picked = dlg.SelectedPath;
+            }
+            catch
+            {
+                // 无桌面会话或对话框失败时按取消处理，界面仍可手工输入路径
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        thread.Join(TimeSpan.FromMinutes(5));
+        return picked;
     }
 
     private static async Task<T> ReadJsonAsync<T>(HttpContext ctx)

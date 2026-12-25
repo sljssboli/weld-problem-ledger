@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 
 ```powershell
 # 升版本 → 本地验证 → 提交 → 打 tag vX.Y.Z → 推送（CI 自动构建 APK + exe 并发布 GitHub Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.14 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.15 -Push
 
 # 仅本地验证（web 构建 + dotnet test + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly

@@ -56,6 +56,12 @@
       "put": { "summary": "保存主数据（字段名 snake_case；校验班次规则覆盖 24 小时、无重叠；递增 config_version；写审计）" }
     },
     "/api/admin/pairing-codes": { "post": { "summary": "生成 6 位一次性配对码（5 分钟）" } },
+    "/api/admin/data-dir": {
+      "get": { "summary": "当前数据目录、来源（arg/env/config/default）、是否可在界面修改、已保存待生效目录（configured_dir）与默认目录" },
+      "post": { "summary": "保存新的数据目录（完整路径；migrate=true 时先把 WAL 落盘并把 ledger.db、photos、certs 复制到新目录；写 data-dir.txt 与审计 data_dir.change；重启服务端后生效；参数/环境变量指定时为 409 DATA_DIR_LOCKED）" }
+    },
+    "/api/admin/data-dir/pick": { "post": { "summary": "在服务端电脑弹出系统“选择文件夹”对话框，返回所选路径（取消/无桌面为 null）" } },
+    "/api/admin/data-dir/reset": { "post": { "summary": "清除已保存的数据目录设置（下次启动回到默认/参数指定的位置），写审计 data_dir.reset" } },
     "/api/admin/devices": { "get": { "summary": "已配对设备列表（近期通信/已离线/已撤销）" } },
     "/api/admin/devices/{id}/revoke": { "post": { "summary": "撤销设备令牌" } },
     "/api/admin/probe": { "get": { "summary": "探针面板：服务状态、IP/端口、运行时长、证书指纹短码、磁盘、统计、设备" } },

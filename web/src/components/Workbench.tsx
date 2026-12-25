@@ -49,6 +49,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   const [showMaster, setShowMaster] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [showDataDir, setShowDataDir] = useState(false);
   const [showPair, setShowPair] = useState(false);
   const [pairCode, setPairCode] = useState<{ code: string; expires_at: string } | null>(null);
   const [pairLoading, setPairLoading] = useState(false);
@@ -65,6 +66,16 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   // 窄窗口下工作区改为单列，主台账占满剩余宽度
   const effLeftCollapsed = narrow ? true : leftCollapsed;
   const effRightCollapsed = narrow ? true : rightCollapsed;
+  // 窄屏下筛选面板在左侧抽屉里：先打开抽屉再聚焦关键词输入框；宽屏下若左栏收起则展开后聚焦
+  const focusFilter = useCallback(() => {
+    if (narrow) {
+      setShowNarrowLeft(true);
+      window.setTimeout(() => document.getElementById('narrow-filter-keyword')?.focus(), 50);
+      return;
+    }
+    if (effLeftCollapsed) setLeftCollapsed(false);
+    window.setTimeout(() => document.getElementById('filter-keyword')?.focus(), 50);
+  }, [narrow, effLeftCollapsed]);
   const [showNarrowLeft, setShowNarrowLeft] = useState(false);
   const [showNarrowRight, setShowNarrowRight] = useState(false);
   const [sheetLineId, setSheetLineId] = useState<string>('');
@@ -283,10 +294,17 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     if (!confirmDelete) return;
     try {
       const updated = await api.del<RecordRow>(`/api/admin/records/${confirmDelete.id}`, { reason: deleteReason || '管理员删除' });
-      setAllRows((prev) => prev.map((x) => (x.id === confirmDelete.id ? { ...updated, photos: updated.photos ?? x.photos } : x)));
-      setSelected({ ...updated, photos: updated.photos ?? confirmDelete.photos });
+      if (filter.include_deleted) {
+        setAllRows((prev) => prev.map((x) => (x.id === confirmDelete.id ? { ...updated, photos: updated.photos ?? x.photos } : x)));
+        setSelected({ ...updated, photos: updated.photos ?? confirmDelete.photos });
+      } else {
+        // 未勾选“显示已删除”时，删除后该记录不再属于当前列表：直接移出并清除选中
+        setAllRows((prev) => prev.filter((x) => x.id !== confirmDelete.id));
+        setSelected((cur) => (cur && cur.id === confirmDelete.id ? null : cur));
+        setDrawerOpen(false);
+      }
       setConfirmDelete(null);
-      toast.push('已删除（可在“显示已删除”中恢复）', 'success');
+      toast.push('已删除（勾选“显示已删除”可恢复）', 'success');
       loadProbe();
     } catch (e) { showToastError(e); }
   };
@@ -311,18 +329,18 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
 
   const columnDefs = useMemo<ColDef<RecordRow>[]>(() => [
     {
-      headerName: '发生开始时间', field: 'occurredStart', width: 132, pinned: 'left', sortable: true,
+      headerName: '发生开始时间', field: 'occurredStart', width: 150, pinned: 'left', sortable: true,
       valueFormatter: (p) => fmtLocal(p.value as string),
       cellRenderer: (p: ICellRendererParams<RecordRow>) => (
         <span title={p.data?.occurredStart}><span className={p.data?.deletedAt ? 'muted' : ''}>{fmtLocal(p.data?.occurredStart)}</span></span>
       )
     },
     {
-      headerName: '线体', field: 'lineNameSnapshot', width: 82, pinned: 'left', sortable: true,
+      headerName: '线体', field: 'lineNameSnapshot', width: 92, pinned: 'left', sortable: true,
       valueGetter: (p) => p.data?.lineNameSnapshot ?? p.data?.lineId ?? ''
     },
     {
-      headerName: '工位', field: 'stationNameSnapshot', width: 86, pinned: 'left', sortable: true,
+      headerName: '工位', field: 'stationNameSnapshot', width: 116, pinned: 'left', sortable: true,
       valueGetter: (p) => p.data?.stationNameSnapshot ?? p.data?.stationId ?? ''
     },
     {
@@ -336,21 +354,21 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       )
     },
     {
-      headerName: '发生结束时间', field: 'occurredEnd', width: 132,
+      headerName: '发生结束时间', field: 'occurredEnd', width: 150,
       cellRenderer: (p: ICellRendererParams<RecordRow>) => <span>{p.data?.occurredEnd ? fmtLocal(p.data.occurredEnd) : <span className="muted">—</span>}</span>
     },
     {
-      headerName: '状态', field: 'status', width: 78, editable: true,
+      headerName: '状态', field: 'status', width: 92, editable: true,
       cellEditor: 'agSelectCellEditor', cellEditorParams: { values: ['open', 'closed'] },
       cellRenderer: (p: ICellRendererParams<RecordRow>) => (
         p.data ? <Badge kind={p.data.status === 'closed' ? 'closed' : 'open'}>{statusLabel(p.data.status)}</Badge> : null
       )
     },
     {
-      headerName: '同步来源', field: 'source', width: 78,
+      headerName: '同步来源', field: 'source', width: 88,
       valueFormatter: (p) => sourceLabel(p.value as string)
     },
-    { headerName: '记录人', field: 'operatorLabel', width: 110 },
+    { headerName: '记录人', field: 'operatorLabel', width: 142 },
     {
       headerName: '照片', field: 'photoCount', width: 60, sortable: false,
       cellRenderer: (p: ICellRendererParams<RecordRow>) => (
@@ -358,11 +376,11 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       )
     },
     {
-      headerName: '最近修改', field: 'updatedAtServer', width: 132,
+      headerName: '最近修改', field: 'updatedAtServer', width: 150,
       valueFormatter: (p) => fmtLocal(p.value as string)
     },
     {
-      headerName: '版本', field: 'version', width: 56,
+      headerName: '版本', field: 'version', width: 110,
       cellRenderer: (p: ICellRendererParams<RecordRow>) => (
         <span>
           v{p.data?.version}
@@ -410,6 +428,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
         <button className={`tab ${activeTab === 'ai' ? 'active' : ''}`} onClick={() => setActiveTab('ai')}>AI 分析</button>
         <button className={`tab`} onClick={() => { setShowMaster(true); }}>主数据配置</button>
         <button className={`tab`} onClick={() => setShowAudit(true)}>审计记录</button>
+        <button className={`tab`} onClick={() => setShowDataDir(true)}>数据目录</button>
         <span className="spacer" />
         <button className={`tab`} onClick={() => { setShowPair(true); setPairCode(null); }}>生成配对码</button>
       </div>
@@ -430,7 +449,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
             </div>
             <div className="ribbon-group">
               <div className="group-buttons">
-                <RibbonButton icon="🔍" label="筛选" onClick={() => { document.getElementById('filter-keyword')?.focus(); }} />
+                <RibbonButton icon="🔍" label="筛选" onClick={focusFilter} />
                 <RibbonButton icon="⟳" label="刷新" onClick={refresh} />
                 <RibbonButton icon="🧭" label="重新归类" onClick={() => selected && setReclassify(selected)} disabled={!selected} title="管理员人工更正业务日期/班次" />
                 <RibbonButton icon="📜" label="审计记录" onClick={() => setShowAudit(true)} />
@@ -600,6 +619,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                   onPair={() => { setShowPair(true); setPairCode(null); }}
                   onCopyAddress={() => { const addr = probe ? probe.lan_ips.map((ip) => `https://${ip}:${probe.lan_port}`).join('\n') : ''; navigator.clipboard?.writeText(addr); toast.push('已复制服务器地址', 'success'); }}
                   onPortCheck={async () => { try { const r = await api.post<{ ok: boolean; tips: string[] }>('/api/admin/probe/port-check', {}); toast.push(r.ok ? '端口监听正常' : '端口检测异常', r.ok ? 'success' : 'error'); } catch (e) { showToastError(e); } }}
+                  onDataDir={() => setShowDataDir(true)}
                 />
               )}
             </div>
@@ -649,6 +669,8 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
               const exists = prev.some((x) => x.id === row.id);
               return exists ? prev.map((x) => (x.id === row.id ? row : x)) : [row, ...prev];
             });
+            // 新增记录后同步刷新服务端总数（报表页“服务端总计”依赖该值）
+            setStats((s) => (showEditor === 'new' ? { total: s.total + 1 } : s));
             setSelected(row);
             setDrawerOpen(true);
             loadProbe();
@@ -673,6 +695,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       )}
 
       {showMaster && <MasterDataModal onClose={() => { setShowMaster(false); loadMaster(); }} onSaved={() => { loadMaster(); loadRecords(filterRef.current); }} />}
+      {showDataDir && <DataDirModal onClose={() => { setShowDataDir(false); loadProbe(); }} />}
       {showAudit && <AuditModal onClose={() => setShowAudit(false)} />}
       {showExport && <RecordsExport defaultFilter={filter} selected={selectedLatest} onClose={() => setShowExport(false)} />}
 
@@ -723,7 +746,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                 <h4>快捷筛选</h4>
                 <div className="filter-row">
                   <label>关键词</label>
-                  <input type="text" placeholder="问题 / 分析 / 记录人" defaultValue={filter.keyword ?? ''}
+                  <input id="narrow-filter-keyword" type="text" placeholder="问题 / 分析 / 记录人" defaultValue={filter.keyword ?? ''}
                     onKeyDown={(e) => { if (e.key === 'Enter') { applyFilter({ ...filter, keyword: (e.target as HTMLInputElement).value }); setShowNarrowLeft(false); } }} />
                 </div>
                 <div className="filter-row">
@@ -780,6 +803,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
               onPair={() => { setShowNarrowRight(false); setShowPair(true); setPairCode(null); }}
               onCopyAddress={() => { const addr = probe ? probe.lan_ips.map((ip) => `https://${ip}:${probe.lan_port}`).join('\n') : ''; navigator.clipboard?.writeText(addr); toast.push('已复制服务器地址', 'success'); }}
               onPortCheck={async () => { try { const r = await api.post<{ ok: boolean; tips: string[] }>('/api/admin/probe/port-check', {}); toast.push(r.ok ? '端口监听正常' : '端口检测异常', r.ok ? 'success' : 'error'); } catch (e) { showToastError(e); } }}
+              onDataDir={() => { setShowNarrowRight(false); setShowDataDir(true); }}
             />
           </div>
         </div>
@@ -788,8 +812,8 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   );
 }
 
-function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck }: {
-  probe: ProbeInfo | null; onCollapse: () => void; onPair: () => void; onCopyAddress: () => void; onPortCheck: () => void;
+function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck, onDataDir }: {
+  probe: ProbeInfo | null; onCollapse: () => void; onPair: () => void; onCopyAddress: () => void; onPortCheck: () => void; onDataDir: () => void;
 }) {
   const uptime = (s: number) => {
     const d = Math.floor(s / 86400); const h = Math.floor((s % 86400) / 3600); const m = Math.floor((s % 3600) / 60);
@@ -811,6 +835,7 @@ function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck }: {
             <div className="kv"><span className="k">监听端口</span><span className="v">{probe.lan_port}（HTTPS）/ {probe.local_port}（本机）</span></div>
             <div className="kv"><span className="k">运行时长</span><span className="v">{uptime(probe.uptime_seconds)}</span></div>
             <div className="kv"><span className="k">证书指纹（短）</span><span className="v mono">{probe.cert_fingerprint_short}</span></div>
+            <div className="kv"><span className="k">数据目录</span><span className="v mono" style={{ overflowWrap: 'anywhere' }}>{probe.data_dir}</span></div>
             <div className="kv"><span className="k">数据目录剩余</span><span className={`v ${probe.disk_warn ? 'badge deleted' : ''}`}>{fmtGB(probe.disk_free_bytes)}</span></div>
             <div className="kv"><span className="k">记录总数</span><span className="v">{probe.total_records}</span></div>
             <div className="kv"><span className="k">今日新增</span><span className="v">{probe.today_records}</span></div>
@@ -820,7 +845,8 @@ function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck }: {
               <button className="rbtn primary" onClick={onPair}>生成配对码</button>
               <button className="rbtn" onClick={onCopyAddress}>复制地址</button>
             </div>
-            <button className="rbtn" style={{ width: '100%', justifyContent: 'center' }} onClick={onPortCheck}>检测端口 / 防火墙说明</button>
+            <button className="rbtn mt8" style={{ width: '100%', justifyContent: 'center' }} onClick={onDataDir}>更改数据目录…</button>
+            <button className="rbtn mt8" style={{ width: '100%', justifyContent: 'center' }} onClick={onPortCheck}>检测端口 / 防火墙说明</button>
             <h4 style={{ margin: '14px 0 6px', fontSize: 12, color: 'var(--muted)' }}>已配对设备</h4>
             {probe.devices.length === 0 && <div className="muted small">暂无配对设备</div>}
             {probe.devices.map((d) => (
@@ -845,6 +871,130 @@ function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck }: {
 function fmtGB(bytes: number) {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+}
+
+type DataDirInfoResp = {
+  data_dir: string;
+  source: string;
+  changeable: boolean;
+  config_file: string;
+  configured_dir: string | null;
+  default_dir: string;
+};
+
+const DATA_DIR_SOURCE_LABEL: Record<string, string> = {
+  default: '默认位置（exe 同目录下的 data\\）',
+  config: '界面保存的设置（上次更改，重启后生效）',
+  arg: '启动参数 --data-dir',
+  env: '环境变量 PROBLEMLEDGER_DATA_DIR'
+};
+
+function DataDirModal({ onClose }: { onClose: () => void }) {
+  const toast = useToast();
+  const [info, setInfo] = useState<DataDirInfoResp | null>(null);
+  const [newDir, setNewDir] = useState('');
+  const [migrate, setMigrate] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ data_dir: string; message: string } | null>(null);
+
+  const load = async () => {
+    try { setInfo(await api.get<DataDirInfoResp>('/api/admin/data-dir')); } catch (e) { setError(errMsg(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const pick = async () => {
+    setPicking(true); setError(null);
+    try {
+      const r = await api.post<{ path: string | null }>('/api/admin/data-dir/pick', {});
+      if (r.path) setNewDir(r.path);
+      else toast.push('未选择目录（或无法打开文件夹选择框），可直接在输入框中填写路径', 'info');
+    } catch (e) { setError(errMsg(e)); } finally { setPicking(false); }
+  };
+
+  const save = async () => {
+    if (!info) return;
+    const dir = newDir.trim();
+    if (!dir) { setError('请填写或选择新的数据目录。'); return; }
+    if (migrate && !window.confirm(`将把当前数据（ledger.db、照片、证书）复制到：\n${dir}\n\n原目录数据保留不动。继续吗？`)) return;
+    setBusy(true); setError(null);
+    try {
+      const r = await api.post<{ ok: boolean; data_dir: string; migrated: boolean; copied_bytes: number; message: string }>('/api/admin/data-dir', { new_dir: dir, migrate });
+      setResult({ data_dir: r.data_dir, message: r.message });
+      toast.push('数据目录已保存，重启服务端后生效', 'success');
+      await load();
+    } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
+  };
+
+  const reset = async () => {
+    setBusy(true); setError(null);
+    try {
+      await api.post('/api/admin/data-dir/reset', {});
+      toast.push('已取消已保存的数据目录更改', 'success');
+      setResult(null); setNewDir('');
+      await load();
+    } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
+  };
+
+  const normPath = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase();
+  const pending = !!info?.configured_dir && info.configured_dir.length > 0 && normPath(info.configured_dir) !== normPath(info.data_dir);
+
+  return (
+    <Modal
+      title="数据目录（数据存放位置）"
+      onClose={onClose}
+      footer={<>
+        <button className="rbtn" onClick={onClose}>关闭</button>
+        {info && (pending || info.source === 'config') && (
+          <button className="rbtn" onClick={reset} disabled={busy}>{pending ? '取消已保存的更改' : '恢复默认数据目录'}</button>
+        )}
+        <button className="rbtn primary" onClick={save} disabled={busy || !info?.changeable}>{busy ? '保存中…' : '保存数据目录'}</button>
+      </>}
+    >
+      {error && <div className="notice error">{error}</div>}
+      {!info && !error && <div className="muted">加载中…</div>}
+      {info && (
+        <>
+          {!info.changeable && (
+            <div className="notice warn">当前数据目录由{DATA_DIR_SOURCE_LABEL[info.source] ?? info.source}指定，界面无法修改；请去掉该参数/环境变量后重启服务端再试。</div>
+          )}
+          <div className="field">
+            <label>当前数据目录（正在使用）</label>
+            <input type="text" readOnly value={info.data_dir} className="mono" />
+          </div>
+          <div className="small muted mb8">
+            包含 ledger.db（记录/主数据/设备/审计）、photos\、certs\、logs\、backups\；来源：{DATA_DIR_SOURCE_LABEL[info.source] ?? info.source}。
+            {pending && (
+              <div style={{ marginTop: 4 }}>已保存的新目录：<span className="mono">{info.configured_dir}</span>（<b>重启服务端后生效</b>）</div>
+            )}
+          </div>
+          {result && <div className="notice success">{result.message} 新数据目录：{result.data_dir}</div>}
+          <div className="field">
+            <label>新的数据目录（完整路径，例如 D:\ProblemLedgerData）</label>
+            <div className="gap8">
+              <input type="text" value={newDir} onChange={(e) => setNewDir(e.target.value)} placeholder="D:\ProblemLedgerData"
+                style={{ flex: 1, minWidth: 260 }} disabled={!info.changeable} />
+              <button className="rbtn" onClick={pick} disabled={!info.changeable || picking}>{picking ? '请选择…' : '浏览…'}</button>
+            </div>
+            <div className="small muted" style={{ marginTop: 4 }}>
+              “浏览…”会在服务端电脑上弹出文件夹选择对话框；也可以直接粘贴或输入路径。默认目录：<span className="mono">{info.default_dir}</span>
+            </div>
+          </div>
+          <label className="gap8 small" style={{ marginTop: 8 }}>
+            <input type="checkbox" checked={migrate} onChange={(e) => setMigrate(e.target.checked)} disabled={!info.changeable} />
+            迁移现有数据：把 ledger.db、photos、certs 复制到新目录（推荐；原目录数据保留不动）
+          </label>
+          {!migrate && (
+            <div className="notice warn mt8">不迁移：重启后将在新目录创建全新空台账（原目录数据仍在旧目录，不会自动迁回）。</div>
+          )}
+          <div className="notice info mt8">
+            保存后需重启服务端才生效：托盘右键“退出服务（关闭进程）”，再重新运行 ProblemLedger.exe。证书会一并复制，已配对手机无需重新配对。
+          </div>
+        </>
+      )}
+    </Modal>
+  );
 }
 
 function PairingModal({ pairCode, pairLoading, devices, onClose, onGenerate, onRevoke }: {
@@ -913,10 +1063,10 @@ function PhotoViewerModal({ row, onClose }: { row: RecordRow; onClose: () => voi
   return (
     <Modal title={`照片查看 · ${row.stationNameSnapshot ?? ''}`} size="wide" onClose={onClose} footer={<button className="rbtn" onClick={onClose}>关闭</button>}>
       {photos.length === 0 && <div className="muted">该记录没有照片</div>}
-      <div className="thumbs">
+      <div className="photo-grid">
         {photos.map((ph, i) => (
-          <div key={ph.id} style={{ width: 260 }}>
-            {urls[i] ? <img src={urls[i]} alt="" style={{ width: 260, height: 195, objectFit: 'contain', border: '1px solid var(--line)', background: '#000' }} /> : <div className="muted">加载中…</div>}
+          <div key={ph.id} className="photo-item">
+            {urls[i] ? <img src={urls[i]} alt="" /> : <div className="muted">加载中…</div>}
             <div className="small muted">{sourceLabel(ph.source)} · {fmtLocal(ph.capturedAt)}</div>
           </div>
         ))}

@@ -63,7 +63,7 @@ public class SettingsService
             {
                 ("line-cabin", "CABIN", "机舱线", 1),
                 ("line-rear-floor", "REAR_FLOOR", "后地板线", 2),
-                ("line-underbody", "UNDERBODY", "下铺线", 3),
+                ("line-underbody", "UNDERBODY", "下部线", 3),
                 ("line-main", "MAIN", "主线", 4),
             };
             foreach (var l in defaults)
@@ -76,7 +76,7 @@ public class SettingsService
                 ("station-cabin-01", "line-cabin", "CABIN-01", "机舱-01", 1),
                 ("station-cabin-02", "line-cabin", "CABIN-02", "机舱-02", 2),
                 ("station-rear-floor-01", "line-rear-floor", "REAR-01", "后地板-01", 1),
-                ("station-underbody-01", "line-underbody", "UNDER-01", "下铺线-01", 1),
+                ("station-underbody-01", "line-underbody", "UNDER-01", "下部线-01", 1),
                 ("station-main-01", "line-main", "MAIN-01", "主线-01", 1),
                 ("station-main-03", "line-main", "MAIN-03", "主线-03", 3),
             };
@@ -110,11 +110,9 @@ public class SettingsService
         {
             var options = new (string Id, string Code, string Name, int Sort)[]
             {
-                ("own-equipment", "EQUIPMENT", "设备", 1),
-                ("own-tooling", "TOOLING", "工装夹具", 2),
-                ("own-process", "PROCESS", "工艺", 3),
-                ("own-material", "MATERIAL", "来料", 4),
-                ("own-other", "OTHER", "其他", 5),
+                ("own-tooling", "TOOLING", "工装夹具", 1),
+                ("own-material", "MATERIAL", "来料", 2),
+                ("own-other", "OTHER", "其他", 3),
             };
             foreach (var o in options)
             {

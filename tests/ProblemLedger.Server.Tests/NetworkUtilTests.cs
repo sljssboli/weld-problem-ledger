@@ -22,4 +22,14 @@ public class NetworkUtilTests
     {
         Assert.True(NetworkUtil.IsLoopback(null));
     }
+
+    [Theory]
+    [InlineData("::ffff:192.168.0.20", "192.168.0.20")]
+    [InlineData("192.168.0.20", "192.168.0.20")]
+    [InlineData("::1", "::1")]
+    [InlineData(null, null)]
+    public void NormalizeIp_UnmapsIpv4MappedAddresses(string? input, string? expected)
+    {
+        Assert.Equal(expected, NetworkUtil.NormalizeIp(input));
+    }
 }

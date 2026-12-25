@@ -30,9 +30,27 @@ public class Db
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
         using var pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        // synchronous=FULL：每次提交都确保 WAL 已落盘（断电不丢已提交数据）；
+        // wal_autocheckpoint=100 页（约 400KB）：让已提交数据及时合并回主库 ledger.db，WAL 不会长期堆积。
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA wal_autocheckpoint = 100;";
         pragma.ExecuteNonQuery();
         return conn;
+    }
+
+    /// <summary>把 WAL 中已提交的数据合并回主库文件并截断 WAL（服务退出与定时任务调用）。</summary>
+    public void Checkpoint()
+    {
+        try
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            cmd.ExecuteNonQuery();
+        }
+        catch
+        {
+            // 数据库忙时忽略，下次定时任务或退出时再试
+        }
     }
 
     public T WithTransaction<T>(Func<SqliteConnection, SqliteTransaction, T> action)

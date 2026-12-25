@@ -1,7 +1,7 @@
 # 测试报告
 
 - **项目**：焊装现场问题台账系统
-- **版本**：`v1.0.14`（含整改：管理接口回环限制、更新记录字段保留语义、幂等事务化、手机端配对指纹固定、去除反射与死代码、服务端测试扩充至 65 项）
+- **版本**：`v1.0.15`（含：数据目录界面更改/迁移、SQLite 落盘（synchronous=FULL + WAL checkpoint）、主数据配置精简（仅名称/排序/启用）、窄屏与列宽/照片/导出/删除/删除提示等 UI 走查修复、问题归属默认 3 项与下部线预设、设备 IP 规整、服务端测试 80 项）
 - **报告日期**：2026-12-25
 - **验收基线**：《焊装现场问题台账系统 开发文档 v1.5》§14.2 关键验收用例、§15.4 完成定义
 
@@ -26,7 +26,7 @@
 |---|---|---|
 | 一键本地验证 | `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly` | **通过** |
 | Web 构建 | `tsc -b && vite build`（含在 VerifyOnly） | 通过（41 modules；JS 1390.60 kB / gzip 394.96 kB，CSS 13.75 kB / gzip 3.54 kB） |
-| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **65 通过 / 0 失败 / 0 跳过** |
+| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **80 通过 / 0 失败 / 0 跳过** |
 | 服务端 Release 编译 | `dotnet build server\ProblemLedger.Server.csproj -c Release -t:Rebuild` | **0 警告 / 0 错误** |
 | 手机端静态检查 | `flutter analyze` | **No issues found!** |
 | 手机端单元测试 | `flutter test` | **6 通过**（`util_test.dart` 4、`localization_test.dart` 1、`widget_test.dart` 1 占位） |
@@ -34,16 +34,19 @@
 | 单文件发布 | `scripts\publish.ps1` | 通过，产出 `publish\ProblemLedger.exe`（SHA-256 见发布输出） |
 | 未授权访问 | 无 Cookie 调 `/api/admin/records`；无令牌调 `https://127.0.0.1:17860/api/v1/bootstrap` | 均返回 `401 UNAUTHORIZED` |
 
-### 2.1 服务端单元测试明细（65 个用例）
+### 2.1 服务端单元测试明细（80 个用例）
 
 | 测试文件 | 用例数 | 覆盖点 |
 |---|---|---|
 | `RecordValidatorTests` | 19 | 必填规则（问题描述/发生开始时间/工位自由文本）、工位长度上限与恰好等于上限、图片/文本长度上限、状态非法、非 UUID 记录 ID、结束早于开始（含 open 状态）、结束等于开始合法、格式错误时间、照片数 > 4、任意时间不按“当前时间”拦截 |
 | `ShiftRulesTests` | 18 | 24 小时覆盖校验（空档/重叠/停用班次/零长度段）、默认两班制 8 个边界点（白班开始/结束±1 分、夜班开始、跨零点、00:00、07:59）、跨零点后半段归前一天、生效日期匹配（`effective_from` 取最新、`effective_to` 上界）、UTC 输入换算为服务端时区 |
 | `TimeUtilTests` | 9 | ISO 解析（Z / 显式偏移 / 非法 / 空值）、UTC→中国标准时间（UTC+8）、业务日归属与日起点 UTC、ISO 格式化精度（`+08:00` 与 `.fffZ`） |
-| `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体 / 2 班次 / 5 问题归属 / 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
+| `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体，其中 UNDERBODY=下部线 / 2 班次 / 3 问题归属 TOOLING、MATERIAL、OTHER / 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
 | `RecordsServiceTests` | 9 | 真实 SQLite + 临时数据目录：创建时线体名称/归属快照；更新未提供 `line_id`/`ownership_id`/`analysis`/`resolution` 时保留原值；显式空串清空；幂等键重放不产生新版本；幂等键复用但请求内容不同 409；旧版本冲突 409 不覆盖；`conflict_resolved=true` 覆盖并升版本；查询结果类型化且照片批量加载；保存结果 JSON 字段名符合手机端契约（`business_date`/`shift`/`shift_rule_set_id`/`server_time`） |
-| `NetworkUtilTests` | 7 | 回环判断：`127.0.0.1`、`127.8.9.10`、`::1`、`::ffff:127.0.0.1` 为真；`192.168.1.20`、`::ffff:192.168.1.20` 为假；`null` 视为进程内调用 |
+| `NetworkUtilTests` | 11 | 回环判断：`127.0.0.1`、`127.8.9.10`、`::1`、`::ffff:127.0.0.1` 为真；`192.168.1.20`、`::ffff:192.168.1.20` 为假；`null` 视为进程内调用；IP 规整：`::ffff:192.168.0.20` → `192.168.0.20`、普通 IPv4/`::1`/`null` 原样 |
+| `DbTests` | 2 | 每个连接启用 `synchronous=FULL` 与 `wal_autocheckpoint=100`；`Checkpoint()` 后只复制主库文件（不带 `-wal`/`-shm`）也能读到已提交数据（WAL 已合并落盘） |
+| `MasterDataServiceTests` | 2 | `SaveMasterData` 返回值包含递增后的 `config_version`（修复保存提示 “vundefined”）；线体改名持久化 |
+| `DataDirServiceTests` | 7 | 界面更改数据目录：迁移（复制 ledger.db 且包含最新提交、photos、certs 并写入配置）；不迁移不复制；拒绝相同/子目录/上级目录/相对路径/空路径/已含 ledger.db 的目标；`--data-dir` 或环境变量指定时返回 `DATA_DIR_LOCKED`；重置清除配置并写审计；`GetInfo` 报告来源/可修改/待生效目录 |
 
 ### 2.2 接口冒烟覆盖（`scripts/smoke.ps1`，`FAILURES: 0`）
 
@@ -80,6 +83,9 @@
 | 整改：查询结果类型化（`RecordQueryResult`/`RecordSaveResult`）替代反射取值；照片改为批量查询（消除 N+1） | `dotnet test`（查询返回类型与照片加载、JSON 字段名契约用例）+ Release 编译 | 通过 |
 | 整改：手机端探针校验响应指纹与 TLS 握手证书一致，配对请求固定该指纹（不再接受任意证书） | `flutter analyze` / `flutter test`；真机配对与证书替换拒绝待现场验证 | 通过（静态检查与单测） |
 | 整改：AI Key 不再解密回显（固定掩码）；移除死代码（`WithTransactionAsync`、`DeleteOrphaned`、未用常量）、重复 DI 注册；会话过期清理纳入每日任务；Web 版本号纳入发布脚本（四处同步） | Release 编译 / `flutter analyze` / 版本脚本检查 | 通过 |
+| 整改（UI 走查）：窄屏“筛选”按钮打开左侧抽屉并聚焦关键词；台账列宽按实际内容测量后调整（时间/状态/记录人/工位等不再截断）；导出弹窗班次/线体改为主数据下拉；照片查看弹窗图片自适应放大；未勾选“显示已删除”时删除后立即移出列表；新增记录同步“服务端总计”；设备 IP 显示规整为纯 IPv4 | 浏览器实测（1024×768 窄屏 + 1600×900 宽屏）逐项核对 + `dotnet test` + Web 构建 | 通过 |
+| 整改（数据落盘）：`synchronous=FULL` + `wal_autocheckpoint=100`，每 5 分钟与退出时 `wal_checkpoint(TRUNCATE)`；主库 `ledger.db` 始终最新 | `DbTests` + 实测重启后仅复制 `ledger.db`（不带 `-wal`）即读到最新数据，`-wal` 约 4KB | 通过 |
+| 新增：PC 工作台“数据目录”（顶部标签 + 探针面板“更改数据目录…”）可修改/保存数据目录并迁移现有数据 | 隔离实例实测：从配置指针目录启动 → 界面更改为新目录并迁移（ledger.db+16 张照片+2 个证书文件、写指针与审计）→ 重启后按新目录运行（7 条记录正常）→ “恢复默认数据目录”清除指针；`DataDirServiceTests` 7 例 | 通过 |
 
 ---
 
@@ -124,7 +130,7 @@
 
 ## 6. 结论
 
-- 服务端单元测试 65/65、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（6/6）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
+- 服务端单元测试 80/80、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（6/6）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
 - 与自动化覆盖直接相关的验收用例（5、8）通过；核心逻辑（4、6、7、9、10、13、15）有部分验证；依赖真机/现场/外网的用例（1、2、3、11、12、14、16、17、18）列入现场试点清单，按 [DEPLOYMENT.md](DEPLOYMENT.md) 与开发文档 §14.3 执行后补充本报告。
 
 ---
@@ -132,7 +138,7 @@
 ## 7. 复现命令
 
 ```powershell
-# 全量本地验证（web 构建 + 65 项服务端单测 + flutter analyze/test）
+# 全量本地验证（web 构建 + 80 项服务端单测 + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 仅服务端单测 / 仅编译

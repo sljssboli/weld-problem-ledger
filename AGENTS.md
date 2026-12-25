@@ -26,7 +26,7 @@
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 发布新版本（改 3 处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.14 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.15 -Push
 
 # 只发布本地 Windows 单 exe（publish\ProblemLedger.exe）
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
@@ -59,6 +59,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 - **安全**：管理员单密码（PBKDF2 120k）+ HttpOnly/SameSite=Strict Cookie + `X-CSRF-Token`；`/api/admin/*` 仅允许回环来源（`NetworkUtil.IsLoopback`，局域网访问返回 403）；手机端自签证书指纹固定（探针响应指纹须与握手证书一致，配对请求即固定指纹）；AI Key 用 DPAPI 加密只写不读（接口只返回固定掩码）；所有删除为软删除并写审计。**不要把管理员密码、令牌、keystore 等敏感信息写入仓库或文档。**
 - **更新记录的字段语义**：`line_id` / `ownership_id` 为 `null`（请求未提供）时保留原值，`""` 为显式清空；`analysis` / `resolution` 为 `null` 时保留原值。手机端与 PC 端表单都会显式发送全部字段，仅做部分更新的调用方据此避免误清空。
 - **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>` / `--reset-password [新密码]`（本机离线重置管理员密码：退出码 0 成功 / 5 服务仍在运行 / 6 新密码不足 8 位）；单实例互斥（重复启动只打开工作台）。
+- **数据目录**：解析优先级 `--data-dir` 参数 > `PROBLEMLEDGER_DATA_DIR` 环境变量 > `%LOCALAPPDATA%\ProblemLedger\data-dir.txt`（PC 工作台“数据目录”标签/探针面板保存；`DataDirConfig`/`DataDirService`，可迁移复制 ledger.db+photos+certs，重启后生效）> 默认 exe 同目录 `data\`。参数/环境变量指定时界面只读。数据库落盘：每个连接 `synchronous=FULL` + `wal_autocheckpoint=100`，每 5 分钟与退出时 `wal_checkpoint(TRUNCATE)`。
 - **前端/手机显示**：线体/工位/问题归属在列表与卡片中使用名称（来自主数据缓存），不要直接显示 ID；时间选择器需要 `flutter_localizations` 的 zh_CN delegates（`MaterialApp` 已配置）。
 
 ## 提交与仓库惯例

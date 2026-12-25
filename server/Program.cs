@@ -13,7 +13,7 @@ public class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        var dataDir = ResolveDataDir(args);
+        var dataDir = ResolveDataDir(args, out var dataDirSource);
 
         AppPaths paths;
         try
@@ -91,7 +91,7 @@ public class Program
         });
         var log = loggerFactory.CreateLogger<WebServerHost>();
 
-        var host = new WebServerHost(paths, settings, certs, log);
+        var host = new WebServerHost(paths, settings, certs, log, dataDirSource);
         try
         {
             await host.StartAsync(args);
@@ -130,18 +130,25 @@ public class Program
         var cleanupCts = new CancellationTokenSource();
         _ = Task.Run(async () =>
         {
+            var lastCleanup = DateTime.MinValue;
             while (!cleanupCts.Token.IsCancellationRequested)
             {
                 try
                 {
-                    using var conn = db.Open();
-                    var cutoff = TimeUtil.ToUtcIso(DateTimeOffset.UtcNow.AddDays(-30));
-                    Dapper.SqlMapper.Execute(conn, "DELETE FROM sync_request_log WHERE created_at < @cutoff", new { cutoff });
-                    new DeviceService(db).CleanupExpired();
-                    new SessionService(db, settings).CleanupExpired();
+                    if (DateTime.UtcNow - lastCleanup >= TimeSpan.FromHours(24))
+                    {
+                        using var conn = db.Open();
+                        var cutoff = TimeUtil.ToUtcIso(DateTimeOffset.UtcNow.AddDays(-30));
+                        Dapper.SqlMapper.Execute(conn, "DELETE FROM sync_request_log WHERE created_at < @cutoff", new { cutoff });
+                        new DeviceService(db).CleanupExpired();
+                        new SessionService(db, settings).CleanupExpired();
+                        lastCleanup = DateTime.UtcNow;
+                    }
+                    // 每 5 分钟把 WAL 合并回主库文件 ledger.db，保证磁盘上的主库文件始终包含最新数据
+                    db.Checkpoint();
                 }
                 catch { /* ignore */ }
-                try { await Task.Delay(TimeSpan.FromHours(24), cleanupCts.Token); } catch { break; }
+                try { await Task.Delay(TimeSpan.FromMinutes(5), cleanupCts.Token); } catch { break; }
             }
         });
 
@@ -154,13 +161,14 @@ public class Program
                 Console.WriteLine("正在停止服务...");
                 cleanupCts.Cancel();
                 await host.StopAsync();
+                db.Checkpoint();
                 exit.TrySetResult(0);
             };
         }
         catch { /* 无控制台时忽略 */ }
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            try { cleanupCts.Cancel(); host.StopAsync().GetAwaiter().GetResult(); } catch { /* ignore */ }
+            try { cleanupCts.Cancel(); host.StopAsync().GetAwaiter().GetResult(); db.Checkpoint(); } catch { /* ignore */ }
         };
 
         TrayApp? tray = null;
@@ -173,6 +181,7 @@ public class Program
                     Console.WriteLine("正在从托盘退出服务...");
                     cleanupCts.Cancel();
                     await host.StopAsync();
+                    db.Checkpoint();
                 }
                 catch { /* ignore */ }
                 exit.TrySetResult(0);
@@ -218,7 +227,7 @@ public class Program
         catch { /* ignore */ }
     }
 
-    private static string ResolveDataDir(string[] args)
+    private static string ResolveDataDir(string[] args, out string source)
     {
         string? argValue = null;
         for (var i = 0; i < args.Length - 1; i++)
@@ -229,32 +238,17 @@ public class Program
                 break;
             }
         }
-        if (!string.IsNullOrWhiteSpace(argValue)) return argValue;
+        if (!string.IsNullOrWhiteSpace(argValue)) { source = "arg"; return argValue; }
 
         var envDir = Environment.GetEnvironmentVariable("PROBLEMLEDGER_DATA_DIR");
-        if (!string.IsNullOrWhiteSpace(envDir)) return envDir;
+        if (!string.IsNullOrWhiteSpace(envDir)) { source = "env"; return envDir; }
 
-        var exeDir = AppContext.BaseDirectory;
-        var defaultDir = Path.Combine(exeDir, "data");
-        if (CanWrite(defaultDir)) return defaultDir;
+        // 界面里“更改数据目录”保存的机器级配置（%LOCALAPPDATA%\ProblemLedger\data-dir.txt）
+        var configured = DataDirConfig.Read();
+        if (!string.IsNullOrWhiteSpace(configured)) { source = "config"; return configured; }
 
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProblemLedger", "data");
-    }
-
-    private static bool CanWrite(string dir)
-    {
-        try
-        {
-            Directory.CreateDirectory(dir);
-            var probe = Path.Combine(dir, ".write-test-" + Guid.NewGuid().ToString("N"));
-            File.WriteAllText(probe, "ok");
-            File.Delete(probe);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        source = "default";
+        return DataDirConfig.ResolveDefaultDir();
     }
 
     private static void OpenBrowser(string url)

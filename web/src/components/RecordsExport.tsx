@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import type { RecordFilter, RecordRow } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { MasterData, RecordFilter, RecordRow } from '../types';
 import { api, ApiError, fmtLocal, fromLocalInput, statusLabel, toLocalInput } from '../api';
 import { Modal, useToast, errMsg } from './common';
 
@@ -11,9 +11,14 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
   const [shiftId, setShiftId] = useState(defaultFilter.shift_id ?? '');
   const [lineId, setLineId] = useState(defaultFilter.line_id ?? '');
   const [status, setStatus] = useState(defaultFilter.status ?? '');
+  const [master, setMaster] = useState<MasterData | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ total: number; items: RecordRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get<MasterData>('/api/admin/master-data').then(setMaster).catch(() => { /* 主数据加载失败时退化为仅“全部” */ });
+  }, []);
 
   const filter = useMemo(() => ({
     date_from: dateFrom || undefined, date_to: dateTo || undefined, shift_id: shiftId || undefined,
@@ -72,8 +77,18 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
         <div className="field"><label>业务日期到</label><input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></div>
       </div>
       <div className="field-row">
-        <div className="field"><label>班次 ID（可留空）</label><input type="text" value={shiftId} onChange={(e) => setShiftId(e.target.value)} placeholder="day / night" /></div>
-        <div className="field"><label>线体 ID（可留空）</label><input type="text" value={lineId} onChange={(e) => setLineId(e.target.value)} placeholder="line-main" /></div>
+        <div className="field"><label>班次</label>
+          <select value={shiftId} onChange={(e) => setShiftId(e.target.value)}>
+            <option value="">全部班次</option>
+            {(master?.shifts ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div className="field"><label>线体</label>
+          <select value={lineId} onChange={(e) => setLineId(e.target.value)}>
+            <option value="">全部线体</option>
+            {(master?.lines ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </div>
       </div>
       {preview && (
         <div className="notice success">当前筛选条件下共 {preview.total} 条记录{preview.total === 0 ? '（导出文件将只含表头与概览）' : ''}。</div>

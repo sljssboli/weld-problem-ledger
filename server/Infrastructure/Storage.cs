@@ -279,4 +279,11 @@ public static class NetworkUtil
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         return IPAddress.IsLoopback(address);
     }
+
+    /// <summary>把 IPv4 映射的 IPv6 地址（::ffff:192.168.0.20）规整为纯 IPv4 文本，便于界面显示与阅读。</summary>
+    public static string? NormalizeIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return ip;
+        return IPAddress.TryParse(ip, out var addr) && addr.IsIPv4MappedToIPv6 ? addr.MapToIPv4().ToString() : ip;
+    }
 }

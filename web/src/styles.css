@@ -382,6 +382,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .data-table th, .data-table td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
 .data-table th { background: #fafbfc; font-weight: 600; color: var(--muted); position: sticky; top: 0; }
 .data-table tr:hover td { background: #f8faf9; }
+/* 主数据配置的三列表格（名称 / 排序 / 启用）：铺满弹窗，名称列自适应，排序/启用固定窄列 */
+.data-table.master { width: 100%; table-layout: fixed; }
+.data-table.master th, .data-table.master td { padding: 5px 12px 5px 0; vertical-align: middle; white-space: nowrap; }
+.data-table.master th { background: transparent; position: static; padding-left: 0; }
+.data-table.master th:last-child, .data-table.master td:last-child { padding-right: 0; }
+.data-table.master input[type="text"] { width: 100%; box-sizing: border-box; }
+.data-table.master input[type="number"] { width: 100%; box-sizing: border-box; }
+.data-table.master input[type="checkbox"] { margin: 0; }
+.data-table.master .col-action { text-align: left; }
+
+/* 照片查看弹窗：随弹窗宽度自适应，单张铺满、多张两列，避免固定 260px 缩略图旁大片空白 */
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.photo-item img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; border: 1px solid var(--line); background: #000; }
+.photo-item .small { margin-top: 4px; }
 
 .mono { font-family: Consolas, 'Courier New', monospace; font-size: 12px; }
 .pre { white-space: pre-wrap; word-break: break-word; background: #f6f8fa; border: 1px solid var(--line); border-radius: 4px; padding: 8px; font-size: 12px; }

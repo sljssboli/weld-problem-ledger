@@ -82,6 +82,8 @@ export type ProbeInfo = {
   local_port: number;
   uptime_seconds: number;
   data_dir: string;
+  data_dir_source: string;
+  data_dir_changeable: boolean;
   disk_free_bytes: number;
   disk_warn: boolean;
   total_records: number;

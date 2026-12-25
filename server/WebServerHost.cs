@@ -88,16 +88,18 @@ public class WebServerHost
     private readonly SettingsService _settings;
     private readonly CertificateStore _certs;
     private readonly ILogger<WebServerHost> _log;
+    private readonly string _dataDirSource;
     public int ActualLanPort { get; private set; }
     public int ActualLocalPort { get; private set; }
     public WebApplication? App { get; private set; }
 
-    public WebServerHost(AppPaths paths, SettingsService settings, CertificateStore certs, ILogger<WebServerHost> log)
+    public WebServerHost(AppPaths paths, SettingsService settings, CertificateStore certs, ILogger<WebServerHost> log, string dataDirSource = "default")
     {
         _paths = paths;
         _settings = settings;
         _certs = certs;
         _log = log;
+        _dataDirSource = dataDirSource;
     }
 
     public async Task StartAsync(string[] args)
@@ -111,6 +113,8 @@ public class WebServerHost
         builder.Logging.AddConsole();
         builder.Services.AddSingleton(_paths);
         builder.Services.AddSingleton(_certs);
+        builder.Services.AddSingleton(new DataDirInfo(_paths.DataDir, _dataDirSource));
+        builder.Services.AddSingleton<DataDirService>();
         builder.Services.AddSingleton<Db>(_ => new Db(_paths.DataDir));
         builder.Services.AddSingleton(_settings);
         builder.Services.AddSingleton<SecretProtector>();

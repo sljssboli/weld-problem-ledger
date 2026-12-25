@@ -3,7 +3,7 @@
 面向现场部署与运维人员：首次安装、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移与故障排查。
 构建、打包、发版流程见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)；日常操作见 [USER_GUIDE.md](USER_GUIDE.md)。
 
-当前版本：`v1.0.14`（本手册随版本发布同步更新）。
+当前版本：`v1.0.15`（本手册随版本发布同步更新）。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```powershell
 Get-FileHash .\ProblemLedger-win-x64.exe -Algorithm SHA256
-Get-FileHash .\ProblemLedger-android-v1.0.14.apk -Algorithm SHA256
+Get-FileHash .\ProblemLedger-android-v1.0.15.apk -Algorithm SHA256
 # 与 Release 页的 SHA256SUMS-*.txt 内容比对
 ```
 
@@ -54,7 +54,7 @@ Get-FileHash .\ProblemLedger-android-v1.0.14.apk -Algorithm SHA256
    - 创建数据目录（默认 exe 同目录 `data\`，不可写时回退 `%LOCALAPPDATA%\ProblemLedger\data`）；
    - 建库并迁移到当前 schema（SQLite WAL，`data\ledger.db`）；
    - 生成自签 HTTPS 证书（`data\certs\server.pfx` 与指纹 `fingerprint.txt`）；
-   - 写入默认主数据：4 条线体（机舱线 / 后地板线 / 下铺线 / 主线）、班次（白班 08:00–20:00、夜班 20:00–次日 08:00）、班次规则「默认两班制」（2020-01-01 起生效）、问题归属 5 项（设备 / 工装夹具 / 工艺 / 来料 / 其他）。
+   - 写入默认主数据：4 条线体（机舱线 / 后地板线 / 下部线 / 主线）、班次（白班 08:00–20:00、夜班 20:00–次日 08:00）、班次规则「默认两班制」（2020-01-01 起生效）、问题归属 3 项（工装夹具 / 来料 / 其他）。
 5. 后续启动不再弹浏览器：双击托盘图标、左键单击托盘图标或右键“打开本机工作台”打开工作台；右键“退出服务（关闭进程）”停止服务端。
 
 ### 2.2 放行 Windows 防火墙
@@ -112,8 +112,9 @@ PC 工作台右侧**服务器探针**面板会显示：
 
 | 参数 / 环境变量 | 说明 |
 |---|---|
-| `--data-dir <目录>` | 指定数据目录（优先级最高） |
-| 环境变量 `PROBLEMLEDGER_DATA_DIR` | 指定数据目录（次优先） |
+| `--data-dir <目录>` | 指定数据目录（优先级最高；此时界面“数据目录”不可修改） |
+| 环境变量 `PROBLEMLEDGER_DATA_DIR` | 指定数据目录（次优先；此时界面不可修改） |
+| 界面保存的配置 | `%LOCALAPPDATA%\ProblemLedger\data-dir.txt`（PC 工作台顶部标签“数据目录”里保存，见 §3.4） |
 | 默认 | exe 同目录 `data\`；不可写时回退 `%LOCALAPPDATA%\ProblemLedger\data` |
 | `--no-open` | 启动时不打开浏览器（已初始化过的数据目录默认就不打开） |
 | `--open` | 强制启动时打开浏览器 |
@@ -161,6 +162,19 @@ Get-Content 'D:\ProblemLedger\data\logs\server.log' -Tail 3 -Encoding UTF8
 ```
 
 重置后重新启动服务端（方式 A 会自动打开浏览器向导；方式 B 用新密码登录）。已有登录会话只在重启前有效，重启后需重新登录。重置命令不会删除任何记录。
+
+### 3.4 在界面里更改数据目录（存放位置）
+
+入口：PC 工作台顶部标签 **数据目录**（服务器探针面板里也有“更改数据目录…”按钮）。步骤：
+
+1. 在弹窗里填写新目录的**完整路径**（如 `D:\ProblemLedgerData`），或点“浏览…”在服务端电脑上弹出系统“选择文件夹”对话框。
+2. 默认勾选 **迁移现有数据**：把 `ledger.db`（先做 WAL checkpoint，保证最新）、`photos\`、`certs\` 复制到新目录，原目录数据保留不动；证书一并复制，已配对手机无需重新配对。
+   - 取消勾选则只改位置不复制：重启后新目录是全新空台账（原数据仍在旧目录）。
+3. 点“保存数据目录”：写入 `%LOCALAPPDATA%\ProblemLedger\data-dir.txt`，并写审计 `data_dir.change`。
+4. **重启服务端后生效**：托盘右键“退出服务（关闭进程）”→ 重新运行 `ProblemLedger.exe`。启动日志的“数据目录:”一行应为新路径。
+5. 恢复默认：弹窗里点“取消已保存的更改”（清掉配置文件，下次启动回到默认位置）或“恢复默认数据目录”。
+
+校验与限制：以 `--data-dir` 或 `PROBLEMLEDGER_DATA_DIR` 启动时界面禁用并提示；新目录不能与当前相同、不能是当前目录的子目录/上级目录、必须可写、且不能已含 `ledger.db`。`backups\` 与 `logs\` 不迁移，新目录首次启动时自动创建。
 
 ---
 
@@ -248,7 +262,7 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
   Remove-Item -Recurse -Force
 ```
 
-备份完成后重新启动服务端。不要在服务运行中只复制 `ledger.db` 而漏掉 `-wal`（可能拿到旧数据）。
+备份完成后重新启动服务端。不要在服务运行中只复制 `ledger.db` 而漏掉 `-wal`（服务端会每 5 分钟及退出时把 WAL 合并回主库，但运行中的最后几笔写入仍可能只在 `-wal` 里，所以仍建议按 §6.3 连 `-wal`/`-shm` 一并拷，或优先使用 §6.2 备份 API）。
 
 ### 6.4 恢复步骤（并定期演练）
 
@@ -302,6 +316,7 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
 | 磁盘告警 | 探针面板数据目录所在盘剩余 < 5 GB 时显示告警（`disk_warn`） |
 | 日志 | `server.log` 超 5 MB 轮转为 `server.old.log`（各保留 1 份） |
 | 同步请求日志 | 启动后每 24 小时自动删除 30 天前记录 |
+| 数据库落盘（SQLite WAL） | 每次提交即同步落盘（`synchronous=FULL`）；WAL 超过 100 页（约 400 KB）自动合并回主库；另每 5 分钟及正常退出（托盘退出/进程退出）时执行 `wal_checkpoint(TRUNCATE)`，主库 `ledger.db` 始终为最新，`-wal` 文件保持很小 |
 | 备份保留 | 由运维控制，建议 14 天（见 §6.3） |
 | 手机本地存储 | “设置 → 本地存储”显示照片张数/占用/待上传数，可“清理已同步照片”（需确认服务端已有副本） |
 

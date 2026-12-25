@@ -8,9 +8,9 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
   const [data, setData] = useState<MasterData | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [newLine, setNewLine] = useState({ code: '', name: '' });
-  const [newShift, setNewShift] = useState({ code: '', name: '' });
-  const [newOwnership, setNewOwnership] = useState({ code: '', name: '' });
+  const [newLine, setNewLine] = useState('');
+  const [newShift, setNewShift] = useState('');
+  const [newOwnership, setNewOwnership] = useState('');
   const [newRule, setNewRule] = useState({ id: '', name: '', effectiveFrom: '' });
   const [ruleEdits, setRuleEdits] = useState<Record<string, string[][]>>({});
 
@@ -60,23 +60,32 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
     setData({ ...data, [kind]: list } as MasterData);
   };
 
+  // 编号与 ID 由系统生成，界面不再展示/编辑（后端表要求唯一编号）
+  const genIdAndCode = (idPrefix: string, codePrefix: string) => {
+    const suffix = Math.random().toString(36).slice(2, 10);
+    return { id: `${idPrefix}-${suffix}`, code: `${codePrefix}_${suffix.toUpperCase()}` };
+  };
+
   const addOwnership = () => {
-    if (!newOwnership.code.trim() || !newOwnership.name.trim()) { setError('问题归属编号和名称不能为空'); return; }
+    const name = newOwnership.trim();
+    if (!name) { setError('问题归属名称不能为空'); return; }
     const list = data.ownership_options ?? [];
-    setData({ ...data, ownership_options: [...list, { id: 'own-' + Math.random().toString(36).slice(2, 10), code: newOwnership.code.trim(), name: newOwnership.name.trim(), sortOrder: list.length + 1, active: true }] });
-    setNewOwnership({ code: '', name: '' });
+    setData({ ...data, ownership_options: [...list, { ...genIdAndCode('own', 'OWN'), name, sortOrder: list.length + 1, active: true }] });
+    setNewOwnership('');
   };
 
   const addLine = () => {
-    if (!newLine.code.trim() || !newLine.name.trim()) { setError('线体编号和名称不能为空'); return; }
-    setData({ ...data, lines: [...data.lines, { id: 'line-' + Math.random().toString(36).slice(2, 10), code: newLine.code.trim(), name: newLine.name.trim(), sortOrder: data.lines.length + 1, active: true }] });
-    setNewLine({ code: '', name: '' });
+    const name = newLine.trim();
+    if (!name) { setError('线体名称不能为空'); return; }
+    setData({ ...data, lines: [...data.lines, { ...genIdAndCode('line', 'LINE'), name, sortOrder: data.lines.length + 1, active: true }] });
+    setNewLine('');
   };
 
   const addShift = () => {
-    if (!newShift.code.trim() || !newShift.name.trim()) { setError('班次编号和名称不能为空'); return; }
-    setData({ ...data, shifts: [...data.shifts, { id: 'shift-' + Math.random().toString(36).slice(2, 10), code: newShift.code.trim(), name: newShift.name.trim(), sortOrder: data.shifts.length + 1, active: true }] });
-    setNewShift({ code: '', name: '' });
+    const name = newShift.trim();
+    if (!name) { setError('班次名称不能为空'); return; }
+    setData({ ...data, shifts: [...data.shifts, { ...genIdAndCode('shift', 'SHIFT'), name, sortOrder: data.shifts.length + 1, active: true }] });
+    setNewShift('');
   };
 
   const initRule = (rs: ShiftRuleSet) => {
@@ -125,22 +134,20 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
     >
       {error && <div className="notice error">{error}</div>}
       <h3>线体</h3>
-      <table className="data-table mb8">
-        <thead><tr><th>编号</th><th>名称</th><th>排序</th><th>启用</th><th>ID</th></tr></thead>
+      <table className="data-table master mb8">
+        <colgroup><col /><col style={{ width: 96 }} /><col style={{ width: 72 }} /></colgroup>
+        <thead><tr><th>名称</th><th>排序</th><th>启用</th></tr></thead>
         <tbody>
           {data.lines.map((l) => (
             <tr key={l.id}>
-              <td><input type="text" value={l.code} onChange={(e) => setData({ ...data, lines: data.lines.map((x) => (x.id === l.id ? { ...x, code: e.target.value } : x)) })} /></td>
               <td><input type="text" value={l.name} onChange={(e) => setData({ ...data, lines: data.lines.map((x) => (x.id === l.id ? { ...x, name: e.target.value } : x)) })} /></td>
-              <td><input type="number" style={{ width: 64 }} value={l.sortOrder} onChange={(e) => setData({ ...data, lines: data.lines.map((x) => (x.id === l.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
+              <td><input type="number" value={l.sortOrder} onChange={(e) => setData({ ...data, lines: data.lines.map((x) => (x.id === l.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
               <td><input type="checkbox" checked={l.active} onChange={() => toggleActive('lines', l.id)} /></td>
-              <td className="mono">{l.id}</td>
             </tr>
           ))}
           <tr>
-            <td><input type="text" placeholder="新线体编号" value={newLine.code} onChange={(e) => setNewLine({ ...newLine, code: e.target.value })} /></td>
-            <td><input type="text" placeholder="新线体名称" value={newLine.name} onChange={(e) => setNewLine({ ...newLine, name: e.target.value })} /></td>
-            <td colSpan={3}><button className="rbtn" onClick={addLine}>＋ 添加线体</button></td>
+            <td><input type="text" placeholder="新线体名称" value={newLine} onChange={(e) => setNewLine(e.target.value)} /></td>
+            <td colSpan={2}><button className="rbtn" onClick={addLine}>＋ 添加线体</button></td>
           </tr>
         </tbody>
       </table>
@@ -149,43 +156,39 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
 
       <h3>问题归属</h3>
       <div className="small muted mb8">手机端/PC 端编辑记录时“问题归属”下拉选项；停用的选项不再出现在新记录下拉中。</div>
-      <table className="data-table mb8">
-        <thead><tr><th>编号</th><th>名称</th><th>排序</th><th>启用</th><th>ID</th></tr></thead>
+      <table className="data-table master mb8">
+        <colgroup><col /><col style={{ width: 96 }} /><col style={{ width: 72 }} /></colgroup>
+        <thead><tr><th>名称</th><th>排序</th><th>启用</th></tr></thead>
         <tbody>
           {(data.ownership_options ?? []).map((o) => (
             <tr key={o.id}>
-              <td><input type="text" value={o.code} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, code: e.target.value } : x)) })} /></td>
               <td><input type="text" value={o.name} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, name: e.target.value } : x)) })} /></td>
-              <td><input type="number" style={{ width: 64 }} value={o.sortOrder} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
+              <td><input type="number" value={o.sortOrder} onChange={(e) => setData({ ...data, ownership_options: (data.ownership_options ?? []).map((x) => (x.id === o.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
               <td><input type="checkbox" checked={o.active} onChange={() => toggleActive('ownership_options', o.id)} /></td>
-              <td className="mono">{o.id}</td>
             </tr>
           ))}
           <tr>
-            <td><input type="text" placeholder="归属编号（如 TOOLING）" value={newOwnership.code} onChange={(e) => setNewOwnership({ ...newOwnership, code: e.target.value })} /></td>
-            <td><input type="text" placeholder="归属名称（如 工装夹具）" value={newOwnership.name} onChange={(e) => setNewOwnership({ ...newOwnership, name: e.target.value })} /></td>
-            <td colSpan={3}><button className="rbtn" onClick={addOwnership}>＋ 添加问题归属</button></td>
+            <td><input type="text" placeholder="归属名称（如 工装夹具）" value={newOwnership} onChange={(e) => setNewOwnership(e.target.value)} /></td>
+            <td colSpan={2}><button className="rbtn" onClick={addOwnership}>＋ 添加问题归属</button></td>
           </tr>
         </tbody>
       </table>
 
       <h3>班次</h3>
-      <table className="data-table mb8">
-        <thead><tr><th>编号</th><th>名称</th><th>排序</th><th>启用</th><th>ID</th></tr></thead>
+      <table className="data-table master mb8">
+        <colgroup><col /><col style={{ width: 96 }} /><col style={{ width: 72 }} /></colgroup>
+        <thead><tr><th>名称</th><th>排序</th><th>启用</th></tr></thead>
         <tbody>
           {data.shifts.map((s) => (
             <tr key={s.id}>
-              <td><input type="text" value={s.code} onChange={(e) => setData({ ...data, shifts: data.shifts.map((x) => (x.id === s.id ? { ...x, code: e.target.value } : x)) })} /></td>
               <td><input type="text" value={s.name} onChange={(e) => setData({ ...data, shifts: data.shifts.map((x) => (x.id === s.id ? { ...x, name: e.target.value } : x)) })} /></td>
-              <td><input type="number" style={{ width: 64 }} value={s.sortOrder} onChange={(e) => setData({ ...data, shifts: data.shifts.map((x) => (x.id === s.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
+              <td><input type="number" value={s.sortOrder} onChange={(e) => setData({ ...data, shifts: data.shifts.map((x) => (x.id === s.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
               <td><input type="checkbox" checked={s.active} onChange={() => toggleActive('shifts', s.id)} /></td>
-              <td className="mono">{s.id}</td>
             </tr>
           ))}
           <tr>
-            <td><input type="text" placeholder="班次编号" value={newShift.code} onChange={(e) => setNewShift({ ...newShift, code: e.target.value })} /></td>
-            <td><input type="text" placeholder="班次名称" value={newShift.name} onChange={(e) => setNewShift({ ...newShift, name: e.target.value })} /></td>
-            <td colSpan={3}><button className="rbtn" onClick={addShift}>＋ 添加班次</button></td>
+            <td><input type="text" placeholder="班次名称" value={newShift} onChange={(e) => setNewShift(e.target.value)} /></td>
+            <td colSpan={2}><button className="rbtn" onClick={addShift}>＋ 添加班次</button></td>
           </tr>
         </tbody>
       </table>
