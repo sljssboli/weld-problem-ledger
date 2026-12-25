@@ -3,7 +3,7 @@
 面向现场部署与运维人员：首次安装、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移与故障排查。
 构建、打包、发版流程见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)；日常操作见 [USER_GUIDE.md](USER_GUIDE.md)。
 
-当前版本：`v1.0.16`（本手册随版本发布同步更新）。
+当前版本：`v1.0.17`（本手册随版本发布同步更新）。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```powershell
 Get-FileHash .\ProblemLedger-win-x64.exe -Algorithm SHA256
-Get-FileHash .\ProblemLedger-android-v1.0.16.apk -Algorithm SHA256
+Get-FileHash .\ProblemLedger-android-v1.0.17.apk -Algorithm SHA256
 # 与 Release 页的 SHA256SUMS-*.txt 内容比对
 ```
 
@@ -292,6 +292,7 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
 ### 7.2 升级手机 APK
 
 - 仓库 Secrets 未配置正式签名时，CI 用不同 debug 签名构建 → **安装新 APK 前必须先卸载旧版**（系统会提示“解析包错误/签名不一致”）。
+- **v1.0.17 起仓库已配置固定正式签名**（`ANDROID_KEYSTORE_*` 4 条 Secrets，证书 `CN=ProblemLedger`，SHA-256 指纹 `67:E7:0A:35:EE:66:83:CA:50:4C:D7:16:F4:09:CA:16:99:52:E1:AF:1F:DA:62:1E:95:35:2E:81:88:22:93:E1`）：从 debug 证书切到正式证书这一版仍需卸载旧版一次；之后各版本同证书可直接覆盖升级。**keystore 与密码务必离线备份，丢失后无法再覆盖升级。**
 - 若安装时提示“解析失败：安装包没有签名文件”：在一加 15T / ColorOS 17.0.2 上实测，这是**覆盖安装签名不同的 APK** 时的误导性文案（新旧包证书不一致，并非真的没有签名）。未配正式签名时每次 CI 构建都用新 debug 证书 → 必须先卸载旧版再装（实测 v1.0.16 卸载旧版后安装成功）；要支持覆盖升级请配置固定签名 Secrets（见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) §4.5）。手机需 Android 8.0 及以上（minSdk 26）。
 - 卸载会清除本机未上传记录：先“上传待传记录”或“导出本机台账（zip）”留存，再卸载安装。
 - 配置仓库 Secrets（`ANDROID_KEYSTORE_BASE64` / `_PASSWORD` / `_KEY_PASSWORD` / `_KEY_ALIAS`）后为固定签名，可直接覆盖升级（见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) §4.5）。

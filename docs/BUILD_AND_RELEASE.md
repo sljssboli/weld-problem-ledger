@@ -4,7 +4,7 @@
 所有命令均以仓库根目录为工作目录（Windows PowerShell）。
 
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
-- 当前版本：`v1.0.16`
+- 当前版本：`v1.0.17`
 - 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
 - 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 
@@ -282,7 +282,7 @@ Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs" -Method Pos
 
 ### 4.5 可选：正式签名（固定签名，支持覆盖升级）
 
-未配置时 CI 用 **debug 签名** 构建 release APK，每次构建签名不同 → **安装新 APK 前必须先卸载旧版**。
+未配置时 CI 用 **debug 签名** 构建 release APK，每次构建签名不同 → **安装新 APK 前必须先卸载旧版**。（本仓库自 v1.0.17 起已配置下面 4 条 Secrets，改用固定正式证书 `CN=ProblemLedger` 签名，可覆盖升级。）
 
 需要支持「直接覆盖升级」时，在仓库 Secrets 配置：
 

@@ -26,7 +26,7 @@
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 发布新版本（改 3 处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.16 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.17 -Push
 
 # 只发布本地 Windows 单 exe（publish\ProblemLedger.exe）
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
