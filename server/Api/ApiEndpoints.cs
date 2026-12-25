@@ -675,6 +675,7 @@ public static class ApiEndpoints
             ShiftId = q["shift_id"].FirstOrDefault(),
             LineId = q["line_id"].FirstOrDefault(),
             StationId = q["station_id"].FirstOrDefault(),
+            Station = q["station"].FirstOrDefault(),
             Status = q["status"].FirstOrDefault(),
             Keyword = q["keyword"].FirstOrDefault(),
             IncludeDeleted = q["include_deleted"].FirstOrDefault() == "true",

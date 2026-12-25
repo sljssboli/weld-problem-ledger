@@ -57,13 +57,16 @@ class ApiClient {
   }
 
   Future<String?> _loadStoredToken() async {
+    // 以应用数据库中的令牌为准（每次配对成功都会同步写入），安全存储作为兜底，避免读到旧令牌。
+    final local = await ConfigRepository.instance.restoreToken();
+    if (local != null && local.isNotEmpty) return local;
     try {
       final t = await _secure.read(key: 'device_token');
       if (t != null && t.isNotEmpty) return t;
     } catch (_) {
-      // 安全存储不可用时退化到本地设置（仍不出 APP 私有目录）
+      // ignore
     }
-    return ConfigRepository.instance.restoreToken();
+    return null;
   }
 
   Future<void> _storeToken(String token) async {

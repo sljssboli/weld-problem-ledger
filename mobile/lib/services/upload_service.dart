@@ -11,6 +11,7 @@ import '../data/preview_bus.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 import 'api_client.dart';
+import 'scan_service.dart';
 
 /// 上传任务：同一时间只允许一个；照片先传、记录后提交；每条任务结果写入本地。
 class UploadService {
@@ -53,12 +54,11 @@ class UploadService {
     _cancelled = false;
     results.clear();
     _cancelToken = CancelToken();
-    final cfg = await AppDb.instance.getSetting('server_config');
     try {
-      // 1. presence 刷新探针状态并检查主数据版本
-      final presence = await ApiClient.instance.presence();
+      // 1. presence 刷新探针状态并检查主数据版本（原地址连不上时自动在当前 WiFi 重新定位已配对服务器）
+      final presence = await _presenceWithRelocate();
       final serverConfigVersion = presence['config_version'] as int? ?? 0;
-      final cfgMap = cfg == null ? <String, dynamic>{} : Map<String, dynamic>.from(jsonDecode(cfg) as Map);
+      final cfgMap = ConfigRepository.instance.config.toMap();
       final localVersion = cfgMap['config_version'] as int? ?? 0;
       if (serverConfigVersion != localVersion) {
         final boot = await ApiClient.instance.bootstrap();
@@ -85,7 +85,9 @@ class UploadService {
       return List<UploadItemResult>.from(results);
     } on ApiException catch (e) {
       // 服务端不可用或未配对
-      final msg = e.message;
+      final msg = (e.code == 'CONNECTION_ERROR' || e.code == 'TIMEOUT')
+          ? '${e.message}（配对信息已保留，无需重新输入配对码；请确认已连接厂内 WiFi 后重试）'
+          : e.message;
       final list = results.isEmpty && done.value == 0 ? <UploadItemResult>[] : results;
       if (list.isEmpty) {
         currentLabel.value = msg;
@@ -100,6 +102,31 @@ class UploadService {
       running.value = false;
       currentLabel.value = '';
       _cancelToken = null;
+    }
+  }
+
+  /// 已配对设备在 WiFi 重连后服务器 IP 可能变化：先尝试原地址，连不上时扫描当前网段并按 server_id + 证书指纹找回，无需配对码。
+  Future<Map<String, dynamic>> _presenceWithRelocate() async {
+    try {
+      return await ApiClient.instance.presence();
+    } on ApiException catch (e) {
+      if (e.code != 'CONNECTION_ERROR' && e.code != 'TIMEOUT') rethrow;
+      final cfg = ConfigRepository.instance.config;
+      if (cfg.serverId == null || cfg.serverId!.isEmpty) rethrow;
+      currentLabel.value = '原服务器地址无法连接，正在当前 WiFi 查找已配对服务器…';
+      final found = await ServerScanService.instance.locatePaired(
+        serverId: cfg.serverId!,
+        certFingerprint: cfg.certFingerprint,
+        port: cfg.port,
+      );
+      if (found == null) rethrow;
+      cfg.host = found.host;
+      cfg.port = found.port;
+      cfg.serverName = found.serverName;
+      await ConfigRepository.instance.saveConfig(cfg);
+      await ConfigRepository.instance.reload();
+      currentLabel.value = '已找到已配对服务器 ${found.host}:${found.port}，正在重试上传…';
+      return await ApiClient.instance.presence();
     }
   }
 

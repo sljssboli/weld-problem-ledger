@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import type { Line, MasterData, RecordRow, Station } from '../types';
+import React, { useState } from 'react';
+import type { MasterData, RecordRow } from '../types';
 import { api, fromLocalInput, ApiError, fmtLocal, statusLabel, getCsrfToken } from '../api';
 import { Modal, useToast, errMsg } from './common';
 
@@ -18,7 +18,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
   };
   const firstLine = (master?.lines ?? [])[0];
   const [lineId, setLineId] = useState<string>(initial?.lineId ?? firstLine?.id ?? '');
-  const [stationId, setStationId] = useState<string>(initial?.stationId ?? (master?.stations ?? []).find((s) => s.lineId === (firstLine?.id ?? ''))?.id ?? '');
+  const [station, setStation] = useState<string>(initial ? (initial.stationNameSnapshot || initial.stationId) : '');
   const [ownershipId, setOwnershipId] = useState<string>(initial?.ownershipId ?? '');
   const [problem, setProblem] = useState(initial?.problem ?? '');
   const [analysis, setAnalysis] = useState(initial?.analysis ?? '');
@@ -34,8 +34,6 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-
-  const stations = useMemo(() => (master?.stations ?? []).filter((s) => s.lineId === lineId && s.active), [master, lineId]);
 
   const addPhoto = async (file: File) => {
     if (photos.length >= 4) { setError('每条记录最多 4 张照片。'); return; }
@@ -59,6 +57,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
   const submit = async () => {
     setError(null);
     const localErrors: Record<string, string> = {};
+    if (!station.trim()) localErrors.station_id = '请填写工位';
     if (!problem.trim()) localErrors.problem = '请填写问题描述';
     if (!ownershipId) localErrors.ownership_id = '请选择问题归属';
     if (!occurredStart) localErrors.occurred_start = '请填写发生开始时间';
@@ -74,7 +73,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
         id: initial?.id ?? crypto.randomUUID(),
         expected_version: initial?.version ?? 0,
         line_id: lineId,
-        station_id: stationId,
+        station_id: station.trim(),
         ownership_id: ownershipId,
         problem,
         analysis,
@@ -130,24 +129,15 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
       <div className="field-row">
         <div className="field">
           <label>线体</label>
-          <select value={lineId} onChange={(e) => {
-            const next = e.target.value;
-            setLineId(next);
-            const first = (master?.stations ?? []).find((s) => s.lineId === next && s.active);
-            setStationId(first?.id ?? '');
-          }}>
+          <select value={lineId} onChange={(e) => setLineId(e.target.value)}>
             <option value="">请选择线体</option>
             {(master?.lines ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? '' : '（停用）'}</option>)}
           </select>
           {fieldErrors.line_id && <span className="err">{fieldErrors.line_id}</span>}
         </div>
         <div className="field">
-          <label>工位</label>
-          <select value={stationId} onChange={(e) => setStationId(e.target.value)}>
-            <option value="">请选择工位</option>
-            {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            {initial && initial.stationId === stationId && !stations.some((s) => s.id === stationId) && <option value={stationId}>{initial.stationNameSnapshot ?? stationId}（原工位）</option>}
-          </select>
+          <label>工位 *</label>
+          <input type="text" value={station} onChange={(e) => setStation(e.target.value)} placeholder="填写工位，如 机舱-01" />
           {fieldErrors.station_id && <span className="err">{fieldErrors.station_id}</span>}
         </div>
       </div>

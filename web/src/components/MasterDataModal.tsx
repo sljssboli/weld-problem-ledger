@@ -9,7 +9,6 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newLine, setNewLine] = useState({ code: '', name: '' });
-  const [newStation, setNewStation] = useState({ lineId: '', code: '', name: '' });
   const [newShift, setNewShift] = useState({ code: '', name: '' });
   const [newOwnership, setNewOwnership] = useState({ code: '', name: '' });
   const [newRule, setNewRule] = useState({ id: '', name: '', effectiveFrom: '' });
@@ -72,12 +71,6 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
     if (!newLine.code.trim() || !newLine.name.trim()) { setError('线体编号和名称不能为空'); return; }
     setData({ ...data, lines: [...data.lines, { id: 'line-' + Math.random().toString(36).slice(2, 10), code: newLine.code.trim(), name: newLine.name.trim(), sortOrder: data.lines.length + 1, active: true }] });
     setNewLine({ code: '', name: '' });
-  };
-
-  const addStation = () => {
-    if (!newStation.lineId || !newStation.code.trim() || !newStation.name.trim()) { setError('请选择线体并填写工位编号和名称'); return; }
-    setData({ ...data, stations: [...data.stations, { id: 'station-' + Math.random().toString(36).slice(2, 10), lineId: newStation.lineId, code: newStation.code.trim(), name: newStation.name.trim(), sortOrder: data.stations.filter((s) => s.lineId === newStation.lineId).length + 1, active: true }] });
-    setNewStation({ lineId: newStation.lineId, code: '', name: '' });
   };
 
   const addShift = () => {
@@ -152,34 +145,7 @@ export function MasterDataModal({ onClose, onSaved }: { onClose: () => void; onS
         </tbody>
       </table>
 
-      <h3>工位</h3>
-      <div className="small muted mb8">工位必须属于一个线体；编号在同一线体内唯一。工位清单由现场提供后在 PC 端补全。</div>
-      <table className="data-table mb8">
-        <thead><tr><th>线体</th><th>编号</th><th>名称</th><th>排序</th><th>启用</th><th>ID</th></tr></thead>
-        <tbody>
-          {data.stations.map((s) => (
-            <tr key={s.id}>
-              <td><select value={s.lineId} onChange={(e) => setData({ ...data, stations: data.stations.map((x) => (x.id === s.id ? { ...x, lineId: e.target.value } : x)) })}>
-                {data.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select></td>
-              <td><input type="text" value={s.code} onChange={(e) => setData({ ...data, stations: data.stations.map((x) => (x.id === s.id ? { ...x, code: e.target.value } : x)) })} /></td>
-              <td><input type="text" value={s.name} onChange={(e) => setData({ ...data, stations: data.stations.map((x) => (x.id === s.id ? { ...x, name: e.target.value } : x)) })} /></td>
-              <td><input type="number" style={{ width: 64 }} value={s.sortOrder} onChange={(e) => setData({ ...data, stations: data.stations.map((x) => (x.id === s.id ? { ...x, sortOrder: Number(e.target.value) } : x)) })} /></td>
-              <td><input type="checkbox" checked={s.active} onChange={() => toggleActive('stations', s.id)} /></td>
-              <td className="mono">{s.id}</td>
-            </tr>
-          ))}
-          <tr>
-            <td><select value={newStation.lineId} onChange={(e) => setNewStation({ ...newStation, lineId: e.target.value })}>
-              <option value="">选择线体</option>
-              {data.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select></td>
-            <td><input type="text" placeholder="工位编号" value={newStation.code} onChange={(e) => setNewStation({ ...newStation, code: e.target.value })} /></td>
-            <td><input type="text" placeholder="工位名称" value={newStation.name} onChange={(e) => setNewStation({ ...newStation, name: e.target.value })} /></td>
-            <td colSpan={3}><button className="rbtn" onClick={addStation}>＋ 添加工位</button></td>
-          </tr>
-        </tbody>
-      </table>
+      <div className="small muted mb8">工位已改为在新增/编辑记录时直接填写（必填），无需在此预设。</div>
 
       <h3>问题归属</h3>
       <div className="small muted mb8">手机端/PC 端编辑记录时“问题归属”下拉选项；停用的选项不再出现在新记录下拉中。</div>

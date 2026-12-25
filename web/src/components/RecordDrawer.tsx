@@ -18,7 +18,6 @@ export function RecordDrawer({
   onOpenPhoto: () => void;
   onRefresh: (row: RecordRow) => void;
 }) {
-  const stations = (master?.stations ?? []).filter((s) => s.lineId === row.lineId && s.active);
   const photos = (row.photos ?? []).filter((p) => !p.deletedAt);
   const deleted = !!row.deletedAt;
 
@@ -55,20 +54,14 @@ export function RecordDrawer({
         <div className="field-row">
           <div className="field">
             <label>线体</label>
-            <select value={row.lineId} disabled={deleted} onChange={(e) => {
-              const lineId = e.target.value;
-              const firstStation = (master?.stations ?? []).find((s) => s.lineId === lineId && s.active)?.id ?? row.stationId;
-              onChange({ lineId, stationId: firstStation });
-            }}>
+            <select value={row.lineId} disabled={deleted} onChange={(e) => onChange({ lineId: e.target.value })}>
               {(master?.lines ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}{l.active ? '' : '（停用）'}</option>)}
             </select>
           </div>
           <div className="field">
-            <label>工位</label>
-            <select value={row.stationId} disabled={deleted} onChange={(e) => onChange({ stationId: e.target.value })}>
-              {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              {!stations.some((s) => s.id === row.stationId) && row.stationId && <option value={row.stationId}>{row.stationNameSnapshot ?? row.stationId}（原工位）</option>}
-            </select>
+            <label>工位 *</label>
+            <input type="text" value={row.stationNameSnapshot || row.stationId} disabled={deleted} placeholder="填写工位，如 机舱-01"
+              onChange={(e) => onChange({ stationId: e.target.value, stationNameSnapshot: e.target.value })} />
           </div>
         </div>
 

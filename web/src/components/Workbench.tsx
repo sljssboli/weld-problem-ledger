@@ -210,7 +210,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     id: r.id,
     expected_version: r.version,
     line_id: r.lineId,
-    station_id: r.stationId,
+    station_id: (r.stationNameSnapshot || r.stationId || '').trim(),
     ownership_id: r.ownershipId ?? '',
     problem: r.problem,
     analysis: r.analysis,
@@ -228,6 +228,10 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     if (!selected) return;
     const base = allRows.find((x) => x.id === selected.id) ?? selected;
     const eff: RecordRow = { ...base, ...(dirty[selected.id] ?? {}) };
+    if (!((eff.stationNameSnapshot || eff.stationId || '').trim())) {
+      toast.push('请填写工位后再保存', 'error');
+      return;
+    }
     const ownershipOptions = (master?.ownership_options ?? []).filter((o) => o.active);
     if (ownershipOptions.length > 0 && !eff.ownershipId) {
       toast.push('请选择问题归属后再保存', 'error');
@@ -519,11 +523,10 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                         </select>
                       </div>
                       <div className="filter-row">
-                        <label>工位</label>
-                        <select value={filter.station_id ?? ''} onChange={(e) => applyFilter({ ...filter, station_id: e.target.value })}>
-                          <option value="">全部工位</option>
-                          {(master?.stations ?? []).filter((s) => !filter.line_id || s.lineId === filter.line_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                        </select>
+                        <label htmlFor="filter-station">工位</label>
+                        <input id="filter-station" key={`filter-station-${filter.station ?? ''}`} type="text" placeholder="输入工位（模糊匹配）" defaultValue={filter.station ?? ''}
+                          onKeyDown={(e) => { if (e.key === 'Enter') applyFilter({ ...filter, station: (e.target as HTMLInputElement).value.trim() }); }}
+                          onBlur={(e) => { if (e.target.value.trim() !== (filter.station ?? '')) applyFilter({ ...filter, station: e.target.value.trim() }); }} />
                       </div>
                       <button className="rbtn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => applyFilter({ page: 1, page_size: 500, sort_by: 'occurred_start', sort_dir: 'desc' })}>
                         清空筛选
@@ -755,10 +758,9 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                 </div>
                 <div className="filter-row">
                   <label>工位</label>
-                  <select value={filter.station_id ?? ''} onChange={(e) => applyFilter({ ...filter, station_id: e.target.value })}>
-                    <option value="">全部工位</option>
-                    {(master?.stations ?? []).filter((s) => !filter.line_id || s.lineId === filter.line_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
+                  <input key={`narrow-filter-station-${filter.station ?? ''}`} type="text" placeholder="输入工位（模糊匹配）" defaultValue={filter.station ?? ''}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { applyFilter({ ...filter, station: (e.target as HTMLInputElement).value.trim() }); setShowNarrowLeft(false); } }}
+                    onBlur={(e) => { if (e.target.value.trim() !== (filter.station ?? '')) applyFilter({ ...filter, station: e.target.value.trim() }); }} />
                 </div>
                 <button className="rbtn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => { applyFilter({ page: 1, page_size: 500, sort_by: 'occurred_start', sort_dir: 'desc' }); setShowNarrowLeft(false); }}>
                   清空筛选

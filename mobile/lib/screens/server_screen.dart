@@ -153,8 +153,10 @@ class _ServerScreenState extends State<ServerScreen> {
   }
 
   bool _isPairedCandidate(ServerCandidate c) {
-    final cfg = PreviewConfig.current;
-    return cfg != null && cfg['server_id'] == c.serverId && cfg['host'] == c.host;
+    final cfg = ConfigRepository.instance.config;
+    if (cfg.serverId == null || cfg.serverId != c.serverId) return false;
+    final stored = (cfg.certFingerprint ?? '').toLowerCase();
+    return stored.isEmpty || stored == c.certFingerprint.toLowerCase();
   }
 
   Future<void> _manualProbe() async {
@@ -182,6 +184,78 @@ class _ServerScreenState extends State<ServerScreen> {
     } catch (e) {
       if (mounted) setState(() { _scanning = false; });
       _snack('连接失败：$e');
+    }
+  }
+
+  /// 同 server_id 且证书指纹一致的已配对服务器：直接更新地址并校验令牌，无需重新输入配对码。
+  Future<void> _reconnectTo(ServerCandidate c) async {
+    setState(() { _pairing = true; _pairError = null; });
+    final cfg = ConfigRepository.instance.config;
+    cfg.host = c.host;
+    cfg.port = c.port;
+    cfg.serverName = c.serverName;
+    await ConfigRepository.instance.saveConfig(cfg);
+    await ConfigRepository.instance.reload();
+    try {
+      final presence = await ApiClient.instance.presence();
+      final bootVersion = presence['config_version'] as int? ?? 0;
+      if (bootVersion != cfg.configVersion) {
+        final boot = await ApiClient.instance.bootstrap();
+        await AppDb.instance.setMasterCache(boot);
+        await PreviewBus.reload();
+        cfg.configVersion = bootVersion;
+        await ConfigRepository.instance.saveConfig(cfg);
+        await ConfigRepository.instance.reload();
+      }
+      if (!mounted) return;
+      setState(() {
+        _pairing = false;
+        _pairTarget = null;
+        _pairSucceeded = false;
+        _pendingConfig = null;
+        _pairError = null;
+        _serverName = c.serverName;
+        _configVersion = bootVersion;
+        _scanResult = null;
+      });
+      _snack('已连接已配对服务器 ${c.host}:${c.port}，无需重新输入配对码。');
+      await _refreshPending();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'UNAUTHORIZED') {
+        setState(() => _pairing = false);
+        _snack('服务端已撤销本机配对，需要重新输入配对码。');
+        _chooseCandidate(c);
+      } else {
+        setState(() { _pairing = false; _pairError = e.message; });
+        _snack('连接失败：${e.message}');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _pairing = false);
+      _snack('连接失败：$e');
+    }
+  }
+
+  Future<void> _relocatePaired() async {
+    final cfg = ConfigRepository.instance.config;
+    if (cfg.serverId == null || cfg.serverId!.isEmpty) { _snack('尚未配对服务器'); return; }
+    setState(() => _pairing = true);
+    _snack('正在当前 WiFi 查找已配对服务器…');
+    try {
+      final found = await ServerScanService.instance.locatePaired(
+        serverId: cfg.serverId!,
+        certFingerprint: cfg.certFingerprint,
+        port: cfg.port,
+      );
+      if (found == null) {
+        if (mounted) setState(() => _pairing = false);
+        _snack('未在当前 WiFi 找到已配对服务器（配对信息仍保留，无需重新输入配对码）；请确认手机与服务器在同一 WiFi 网段。');
+        return;
+      }
+      await _reconnectTo(found);
+    } catch (e) {
+      if (mounted) setState(() => _pairing = false);
+      _snack('查找失败：$e');
     }
   }
 
@@ -227,7 +301,6 @@ class _ServerScreenState extends State<ServerScreen> {
       // 关键：同步更新内存中的 ConfigRepository（ApiClient 读取它获取 host/证书/令牌），
       // 否则后续 bootstrap 会误判“尚未配对服务器”。
       await ConfigRepository.instance.saveConfig(cfg, token: pairResp['device_token'] as String?);
-      await PreviewConfig.reload();
       await PreviewBus.reload();
       await _finishBootstrap(cfg);
     } catch (e) {
@@ -245,7 +318,6 @@ class _ServerScreenState extends State<ServerScreen> {
       final bootVersion = boot['config_version'] as int? ?? 0;
       cfg.configVersion = bootVersion;
       await ConfigRepository.instance.saveConfig(cfg);
-      await PreviewConfig.reload();
       if (!mounted) return;
       setState(() {
         _pairing = false;
@@ -292,8 +364,8 @@ class _ServerScreenState extends State<ServerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = PreviewConfig.current ?? const <String, dynamic>{};
-    final paired = cfg['server_id'] != null && cfg['host'] != null;
+    final cfg = ConfigRepository.instance.config;
+    final paired = ConfigRepository.instance.isPaired;
     return Scaffold(
       appBar: AppBar(title: const Text('服务器')),
       body: RefreshIndicator(
@@ -361,13 +433,19 @@ class _ServerScreenState extends State<ServerScreen> {
             if (_scanResult != null && _scanResult!.candidates.isNotEmpty && _pairTarget == null)
               _card(
                 title: '扫描结果',
-                child: Column(children: _scanResult!.candidates.map((c) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.dns_outlined, color: _isPairedCandidate(c) ? const Color(0xFF217346) : Colors.grey.shade700),
-                  title: Text(c.serverName),
-                  subtitle: Text('${c.host}:${c.port} · 版本 ${c.appVersion} · 指纹 ${c.certFingerprint.length >= 8 ? c.certFingerprint.substring(0, 8).toUpperCase() : ''}'),
-                  trailing: TextButton(onPressed: () => _chooseCandidate(c), child: Text(_isPairedCandidate(c) ? '重新配对' : '配对')),
-                )).toList()),
+                child: Column(children: _scanResult!.candidates.map((c) {
+                  final pairedCandidate = _isPairedCandidate(c);
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.dns_outlined, color: pairedCandidate ? const Color(0xFF217346) : Colors.grey.shade700),
+                    title: Text(c.serverName),
+                    subtitle: Text('${c.host}:${c.port} · 版本 ${c.appVersion} · 指纹 ${c.certFingerprint.length >= 8 ? c.certFingerprint.substring(0, 8).toUpperCase() : ''}${pairedCandidate ? ' · 已配对' : ''}'),
+                    trailing: TextButton(
+                      onPressed: _pairing ? null : (pairedCandidate ? () => _reconnectTo(c) : () => _chooseCandidate(c)),
+                      child: Text(pairedCandidate ? '连接（无需配对码）' : '配对'),
+                    ),
+                  );
+                }).toList()),
               ),
             const SizedBox(height: 10),
             _card(
@@ -378,13 +456,17 @@ class _ServerScreenState extends State<ServerScreen> {
                   if (!paired)
                     const Text('尚未配对服务器。首次使用需服务端在线完成配对并缓存主数据；之后可完全离线记录。', style: TextStyle(color: Color(0xFF92400E)))
                   else ...[
-                    _kv('服务器名称', _serverName ?? '—'),
-                    _kv('地址', 'https://${cfg['host']}:${cfg['port']}'),
-                    _kv('设备 ID', (cfg['device_id'] as String? ?? '').length >= 8 ? (cfg['device_id'] as String).substring(0, 8) : '—'),
+                    _kv('服务器名称', cfg.serverName ?? _serverName ?? '—'),
+                    _kv('地址', 'https://${cfg.host}:${cfg.port}'),
+                    _kv('设备 ID', (cfg.deviceId ?? '').length >= 8 ? cfg.deviceId!.substring(0, 8) : '—'),
                     _kv('故障信息记录人员', _deviceNameCtrl.text),
-                    _kv('证书指纹', (cfg['cert_fingerprint'] as String? ?? '').length >= 16 ? (cfg['cert_fingerprint'] as String).substring(0, 16).toUpperCase() : '—'),
+                    _kv('证书指纹', (cfg.certFingerprint ?? '').length >= 16 ? cfg.certFingerprint!.substring(0, 16).toUpperCase() : '—'),
                     _kv('主数据版本', 'v$_configVersion'),
                     _kv('上次同步', _lastSync == null ? '从未' : fmtDateTime(parseIso(_lastSync))),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text('配对信息长期保留：WiFi 断开重连后无需重新输入配对码；若服务器 IP 变化，点击下方“找回服务器”即可自动重连。', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    ),
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       onPressed: _runUpload,
@@ -393,10 +475,23 @@ class _ServerScreenState extends State<ServerScreen> {
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
+                      onPressed: _pairing ? null : _relocatePaired,
+                      icon: const Icon(Icons.refresh_outlined),
+                      label: const Text('找回服务器（保留配对，无需配对码）'),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
                       onPressed: () async {
                         try {
                           final p = await ApiClient.instance.presence();
                           _snack('服务器在线，主数据版本 v${p['config_version']}，服务器时间 ${p['server_time']}');
+                        } on ApiException catch (e) {
+                          if (e.code == 'CONNECTION_ERROR' || e.code == 'TIMEOUT') {
+                            _snack('原地址无法连接，正在当前 WiFi 查找已配对服务器…');
+                            await _relocatePaired();
+                          } else {
+                            _snack('无法连接服务器：${e.message}');
+                          }
                         } catch (e) {
                           _snack('无法连接服务器：$e');
                         }
@@ -437,7 +532,7 @@ class _ServerScreenState extends State<ServerScreen> {
           const SizedBox(height: 6),
           OutlinedButton.icon(onPressed: _scanning || !_wifi ? null : _startScan, icon: const Icon(Icons.refresh), label: const Text('重新扫描')),
         ] else
-          Text('发现 ${r.candidates.length} 个服务端，请在下方“扫描结果”中选择目标并输入配对码。', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          Text('发现 ${r.candidates.length} 个服务端：已配对的服务器可直接连接，无需配对码；新服务器需输入配对码。', style: const TextStyle(fontSize: 12, color: Colors.grey)),
       ]),
     );
   }
@@ -494,17 +589,6 @@ class _ServerScreenState extends State<ServerScreen> {
           Expanded(child: Text(v, style: TextStyle(fontSize: 13, color: color))),
         ]),
       );
-}
-
-/// 轻量缓存当前服务器配置（避免直接依赖 sqflite 异步）。
-class PreviewConfig {
-  static Map<String, dynamic>? current;
-  static Future<void> reload() async {
-    final raw = await AppDb.instance.getSetting('server_config');
-    if (raw != null && raw.isNotEmpty) {
-      try { current = Map<String, dynamic>.from(jsonDecode(raw) as Map); } catch (_) { current = null; }
-    }
-  }
 }
 
 class UploadTaskPage extends StatefulWidget {

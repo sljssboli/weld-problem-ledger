@@ -150,6 +150,7 @@ export type RecordFilter = {
   shift_id?: string;
   line_id?: string;
   station_id?: string;
+  station?: string;
   status?: string;
   keyword?: string;
   include_deleted?: boolean;

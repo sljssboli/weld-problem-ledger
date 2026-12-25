@@ -31,8 +31,8 @@ class _RecordFormPageState extends State<RecordFormPage> {
   late String _id;
   late bool _isNew;
   String _lineId = '';
-  String _stationId = '';
   String _ownershipId = '';
+  final _stationCtrl = TextEditingController();
   final _problemCtrl = TextEditingController();
   final _analysisCtrl = TextEditingController();
   final _resolutionCtrl = TextEditingController();
@@ -61,7 +61,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
     _isNew = init == null;
     _id = init?.id ?? uuidV4();
     _lineId = init?.lineId ?? '';
-    _stationId = init?.stationId ?? '';
+    _stationCtrl.text = init?.stationId ?? '';
     _ownershipId = init?.ownershipId ?? '';
     _problemCtrl.text = init?.problem ?? '';
     _analysisCtrl.text = init?.analysis ?? '';
@@ -76,6 +76,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   @override
   void dispose() {
+    _stationCtrl.dispose();
     _problemCtrl.dispose();
     _analysisCtrl.dispose();
     _resolutionCtrl.dispose();
@@ -97,9 +98,11 @@ class _RecordFormPageState extends State<RecordFormPage> {
     _ruleSets = rawRules.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     _shiftNames = {for (final s in _shifts) s['id'] as String: (s['name'] as String? ?? s['id'] as String)};
     if (_lineId.isEmpty && _lines.isNotEmpty) _lineId = _lines.first['id'] as String;
-    if (_stationId.isEmpty) {
-      final firstOfLine = _stations.where((s) => s['line_id'] == _lineId).toList();
-      if (firstOfLine.isNotEmpty) _stationId = firstOfLine.first['id'] as String;
+    // 兼容旧记录：历史记录里工位保存的是主数据 ID，显示时转换成工位名称
+    final oldStationId = _stationCtrl.text.trim();
+    if (oldStationId.isNotEmpty) {
+      final matched = _stationName(oldStationId);
+      if (matched != null) _stationCtrl.text = matched;
     }
     if (_operatorLabel.isEmpty) {
       _operatorLabel = await _deviceNickname();
@@ -119,8 +122,6 @@ class _RecordFormPageState extends State<RecordFormPage> {
     if (n == null || n.isEmpty || n == legacyDefaultDeviceOperator) return defaultDeviceOperator;
     return n;
   }
-
-  List<Map<String, dynamic>> get _lineStations => _stations.where((s) => s['line_id'] == _lineId).toList();
 
   String? _lineName(String id) {
     for (final l in _lines) { if (l['id'] == id) return l['name'] as String?; }
@@ -194,10 +195,11 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   // ---------- 校验与保存 ----------
 
-  /// 必填：问题描述、发生开始时间、问题归属（主数据已配置选项时）；其余字段选填。
+  /// 必填：工位（自由填写）、问题描述、发生开始时间、问题归属（主数据已配置选项时）；其余字段选填。
   /// 开始/结束时间不校验当前时间，可任意修改；结束时间填写时不得早于开始时间。
   Map<String, String> _validate() {
     final errs = <String, String>{};
+    if (_stationCtrl.text.trim().isEmpty) errs['station_id'] = '请填写工位';
     if (_problemCtrl.text.trim().isEmpty) errs['problem'] = '请填写问题描述';
     if (_ownershipOptions.isNotEmpty && _ownershipId.isEmpty) errs['ownership_id'] = '请选择问题归属';
     if (_occurredEnd != null && _occurredEnd!.isBefore(_occurredStart)) errs['occurred_end'] = '结束时间不得早于开始时间';
@@ -231,7 +233,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
       final record = RecordModel(
         id: _id,
         lineId: _lineId,
-        stationId: _stationId,
+        stationId: _stationCtrl.text.trim(),
         ownershipId: _ownershipId,
         problem: _problemCtrl.text.trim(),
         analysis: _analysisCtrl.text.trim(),
@@ -335,7 +337,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(color: const Color(0xFFFFF7E6), borderRadius: BorderRadius.circular(6)),
-                child: const Text('尚未缓存线体/工位主数据：请先在“服务器”页完成首次配对（需要服务端在线），之后即可完全离线记录。', style: TextStyle(fontSize: 12, color: Color(0xFF92400E))),
+                child: const Text('尚未缓存线体主数据：请先在“服务器”页完成首次配对（需要服务端在线），之后即可完全离线记录。', style: TextStyle(fontSize: 12, color: Color(0xFF92400E))),
               ),
             const Text('线体', style: TextStyle(fontSize: 12, color: Colors.grey)),
             DropdownButtonFormField<String>(
@@ -344,24 +346,16 @@ class _RecordFormPageState extends State<RecordFormPage> {
               isExpanded: true,
               decoration: const InputDecoration(hintText: '选择线体'),
               items: _lines.map((l) => DropdownMenuItem(value: l['id'] as String, child: Text((l['name'] as String?) ?? (l['id'] as String)))).toList(),
-              onChanged: (v) {
-                setState(() {
-                  _lineId = v ?? '';
-                  final st = _stations.where((s) => s['line_id'] == _lineId).toList();
-                  _stationId = st.isNotEmpty ? st.first['id'] as String : '';
-                });
-              },
+              onChanged: (v) => setState(() => _lineId = v ?? ''),
             ),
             if (_fieldErrors['line_id'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['line_id']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
-            const Text('工位', style: TextStyle(fontSize: 12, color: Colors.grey)),
-            DropdownButtonFormField<String>(
-              key: ValueKey('station-$_stationId-${_lineStations.length}'),
-              initialValue: _lineStations.any((s) => s['id'] == _stationId) ? _stationId : null,
-              isExpanded: true,
-              decoration: const InputDecoration(hintText: '选择工位'),
-              items: _lineStations.map((s) => DropdownMenuItem(value: s['id'] as String, child: Text((s['name'] as String?) ?? (s['id'] as String)))).toList(),
-              onChanged: (v) => setState(() => _stationId = v ?? ''),
+            const Text('工位 *（必填，直接填写）', style: TextStyle(fontSize: 12, color: Colors.grey)),
+            TextField(
+              controller: _stationCtrl,
+              inputFormatters: [LengthLimitingTextInputFormatter(100)],
+              decoration: const InputDecoration(hintText: '填写工位，如 机舱-01'),
+              onChanged: (_) => setState(() {}),
             ),
             if (_fieldErrors['station_id'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['station_id']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
@@ -483,6 +477,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
 
   String _missingText() {
     final missing = <String>[];
+    if (_stationCtrl.text.trim().isEmpty) missing.add('工位');
     if (_problemCtrl.text.trim().isEmpty) missing.add('问题');
     if (_ownershipOptions.isNotEmpty && _ownershipId.isEmpty) missing.add('问题归属');
     if (missing.isEmpty) return '';
@@ -588,7 +583,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
       '结束时间': _occurredEnd == null ? '（空）' : fmtDateTime(_occurredEnd),
       '状态': _status.label,
       '照片数': '${_photos.length}',
-      '线体/工位': '${_lineName(_lineId) ?? _lineId} / ${_stationName(_stationId) ?? _stationId}',
+      '线体/工位': '${_lineName(_lineId) ?? _lineId} / ${_stationCtrl.text.trim()}',
     };
     final server = <String, String>{
       '问题': '${s['problem'] ?? ''}',

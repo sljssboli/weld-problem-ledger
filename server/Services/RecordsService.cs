@@ -13,6 +13,7 @@ public class RecordFilter
     public string? ShiftId { get; set; }
     public string? LineId { get; set; }
     public string? StationId { get; set; }
+    public string? Station { get; set; }
     public string? Status { get; set; }
     public string? Keyword { get; set; }
     public bool IncludeDeleted { get; set; }
@@ -155,21 +156,23 @@ public class RecordsService
             }
         }
 
-        // 主数据校验（线体/工位为可选字段，填写时校验有效性）
+        // 线体为可选主数据（填写时校验有效性）；工位为必填自由文本，兼容旧客户端仍传工位主数据 ID 的情况
         Line? line = null;
         Station? station = null;
+        var stationText = (input.StationId ?? "").Trim();
         var fieldErrors = new Dictionary<string, string>();
         if (!string.IsNullOrWhiteSpace(input.LineId))
         {
             line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
             if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
         }
-        if (!string.IsNullOrWhiteSpace(input.StationId))
+        if (stationText.Length > 0)
         {
-            station = conn.QueryFirstOrDefault<Station>("SELECT id,line_id AS LineId,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM stations WHERE id=@id AND active=1", new { id = input.StationId }, tx);
-            if (station == null) fieldErrors["station_id"] = "工位不存在或已停用。";
-            else if (line != null && station.LineId != line.Id) fieldErrors["station_id"] = "所选工位不属于所选线体。";
+            station = conn.QueryFirstOrDefault<Station>("SELECT id,line_id AS LineId,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM stations WHERE id=@id AND active=1", new { id = stationText }, tx);
+            if (station != null && line != null && station.LineId != line.Id) fieldErrors["station_id"] = "所选工位不属于所选线体。";
         }
+        var savedStationId = station != null ? station.Id : stationText;
+        var savedStationName = station != null ? station.Name : stationText;
         OwnershipOption? ownership = null;
         if (!string.IsNullOrWhiteSpace(input.OwnershipId))
         {
@@ -259,8 +262,8 @@ public class RecordsService
                               0,NULL,@CreatedAtClient,@now,@now,@aiAssisted)",
                 new
                 {
-                    input.Id, businessDate, shiftId, ruleSetId, input.LineId, input.StationId,
-                    LineName = line?.Name ?? "", StationName = station?.Name ?? "",
+                    input.Id, businessDate, shiftId, ruleSetId, input.LineId, StationId = savedStationId,
+                    LineName = line?.Name ?? "", StationName = savedStationName,
                     OwnershipId = ownership?.Id ?? input.OwnershipId ?? "",
                     Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
@@ -282,8 +285,8 @@ public class RecordsService
                            WHERE id=@Id",
                 new
                 {
-                    input.Id, businessDate, shiftId, ruleSetId, input.LineId, input.StationId,
-                    LineName = line?.Name ?? "", StationName = station?.Name ?? "",
+                    input.Id, businessDate, shiftId, ruleSetId, input.LineId, StationId = savedStationId,
+                    LineName = line?.Name ?? "", StationName = savedStationName,
                     OwnershipId = ownership?.Id ?? input.OwnershipId ?? "",
                     Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
@@ -364,18 +367,23 @@ public class RecordsService
     {
         using var conn = _db.Open();
         var where = new List<string>();
-        var args = new List<object>();
+        var args = new DynamicParameters();
         if (!f.IncludeDeleted) where.Add("r.deleted_at IS NULL");
-        if (!string.IsNullOrWhiteSpace(f.DateFrom)) { where.Add("r.business_date >= @DateFrom"); args.Add(f.DateFrom); }
-        if (!string.IsNullOrWhiteSpace(f.DateTo)) { where.Add("r.business_date <= @DateTo"); args.Add(f.DateTo); }
-        if (!string.IsNullOrWhiteSpace(f.ShiftId)) { where.Add("r.shift_id = @ShiftId"); args.Add(f.ShiftId); }
-        if (!string.IsNullOrWhiteSpace(f.LineId)) { where.Add("r.line_id = @LineId"); args.Add(f.LineId); }
-        if (!string.IsNullOrWhiteSpace(f.StationId)) { where.Add("r.station_id = @StationId"); args.Add(f.StationId); }
-        if (!string.IsNullOrWhiteSpace(f.Status)) { where.Add("r.status = @Status"); args.Add(f.Status); }
+        if (!string.IsNullOrWhiteSpace(f.DateFrom)) { where.Add("r.business_date >= @DateFrom"); args.Add("DateFrom", f.DateFrom); }
+        if (!string.IsNullOrWhiteSpace(f.DateTo)) { where.Add("r.business_date <= @DateTo"); args.Add("DateTo", f.DateTo); }
+        if (!string.IsNullOrWhiteSpace(f.ShiftId)) { where.Add("r.shift_id = @ShiftId"); args.Add("ShiftId", f.ShiftId); }
+        if (!string.IsNullOrWhiteSpace(f.LineId)) { where.Add("r.line_id = @LineId"); args.Add("LineId", f.LineId); }
+        if (!string.IsNullOrWhiteSpace(f.StationId)) { where.Add("(r.station_id = @StationId OR r.station_name_snapshot = @StationId)"); args.Add("StationId", f.StationId); }
+        if (!string.IsNullOrWhiteSpace(f.Station))
+        {
+            where.Add("COALESCE(NULLIF(r.station_name_snapshot, ''), r.station_id) LIKE @Station");
+            args.Add("Station", "%" + f.Station.Trim() + "%");
+        }
+        if (!string.IsNullOrWhiteSpace(f.Status)) { where.Add("r.status = @Status"); args.Add("Status", f.Status); }
         if (!string.IsNullOrWhiteSpace(f.Keyword))
         {
             where.Add("(r.problem LIKE @kw OR r.analysis LIKE @kw OR r.resolution LIKE @kw OR r.operator_label LIKE @kw OR r.id LIKE @kw)");
-            args.Add("%" + f.Keyword + "%");
+            args.Add("kw", "%" + f.Keyword + "%");
         }
         var clause = where.Count == 0 ? "" : "WHERE " + string.Join(" AND ", where);
         var pageSize = Math.Clamp(f.PageSize <= 0 ? 100 : f.PageSize, 1, 1000);
@@ -401,7 +409,7 @@ public class RecordsService
         var sortCol = sortMap.TryGetValue(f.SortBy ?? "occurred_start", out var col) ? col : "r.occurred_start";
         var dir = string.Equals(f.SortDir, "asc", StringComparison.OrdinalIgnoreCase) ? "ASC" : "DESC";
 
-        var total = conn.ExecuteScalar<int>($"SELECT COUNT(*) FROM records r {clause}", new DynamicParameters(args));
+        var total = conn.ExecuteScalar<int>($"SELECT COUNT(*) FROM records r {clause}", args);
         var rows = conn.Query<RecordRow>($@"SELECT r.id, r.business_date AS BusinessDate, r.shift_id AS ShiftId, s.name AS ShiftName,
                     r.shift_rule_set_id AS ShiftRuleSetId, r.line_id AS LineId, r.station_id AS StationId,
                     r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot, r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
@@ -415,7 +423,7 @@ public class RecordsService
                   LEFT JOIN shifts s ON s.id = r.shift_id
                   LEFT JOIN devices d ON d.id = r.device_id
                   {clause} ORDER BY {sortCol} {dir}, r.id LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
-                new DynamicParameters(args)).AsList();
+                args).AsList();
         foreach (var row in rows)
         {
             row.Photos = LoadPhotos(conn, null, row.Id, activeOnly: true);

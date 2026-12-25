@@ -13,9 +13,10 @@ public static class RecordValidator
     public const int MaxProblemLength = 4000;
     public const int MaxAnalysisLength = 4000;
     public const int MaxResolutionLength = 4000;
+    public const int MaxStationLength = 100;
 
     /// <summary>
-    /// 校验规则：仅“问题描述”和“发生开始时间”必填；结束时间/线体/工位/分析/处理过程/照片均为选填；
+    /// 校验规则：“问题描述”“发生开始时间”“工位（自由文本）”必填；结束时间/线体/分析/处理过程/照片均为选填；
     /// 时间不校验当前时间（允许任意修改）；结束时间填写时不得早于开始时间。
     /// </summary>
     public static ValidationOutcome Validate(RecordInput input, int photoCount)
@@ -24,6 +25,12 @@ public static class RecordValidator
 
         if (string.IsNullOrWhiteSpace(input.Id) || !Guid.TryParse(input.Id, out _))
             result.FieldErrors["id"] = "记录 ID 必须为 UUID。";
+
+        var station = input.StationId?.Trim() ?? "";
+        if (station.Length == 0)
+            result.FieldErrors["station_id"] = "请填写工位。";
+        else if (station.Length > MaxStationLength)
+            result.FieldErrors["station_id"] = $"工位不能超过 {MaxStationLength} 字。";
 
         if (string.IsNullOrWhiteSpace(input.Problem))
             result.FieldErrors["problem"] = "请填写问题描述，不能仅为空白。";

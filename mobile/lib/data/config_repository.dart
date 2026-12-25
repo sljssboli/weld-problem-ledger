@@ -27,6 +27,7 @@ class ConfigRepository {
         _cfg = ServerConfig();
       }
     }
+    _token = await AppDb.instance.getSetting('device_token');
     _loaded = true;
     return _cfg;
   }

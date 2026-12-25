@@ -88,6 +88,22 @@ class ServerScanService {
     );
   }
 
+  /// 在当前 WiFi 网段查找已配对的服务器（按 server_id + 证书指纹匹配，不要求 IP 不变）。
+  Future<ServerCandidate?> locatePaired({
+    required String serverId,
+    required String? certFingerprint,
+    required int port,
+  }) async {
+    if (serverId.isEmpty) return null;
+    final result = await scan(port: port);
+    for (final c in result.candidates) {
+      if (c.serverId != serverId) continue;
+      if (certFingerprint != null && certFingerprint.isNotEmpty && c.certFingerprint.toLowerCase() != certFingerprint.toLowerCase()) continue;
+      return c;
+    }
+    return null;
+  }
+
   Future<bool> _tcpRefused(String host, int port) async {
     try {
       final socket = await Socket.connect(host, port, timeout: const Duration(milliseconds: 350));

@@ -25,13 +25,31 @@ public class RecordValidatorTests
     }
 
     [Fact]
-    public void Open_WithOnlyProblemAndStart_IsValid()
+    public void Open_WithOnlyProblemStartAndStation_IsValid()
     {
         var input = ValidOpen();
         input.LineId = "";
-        input.StationId = "";
+        input.StationId = "机舱线-自由文本工位";
         var r = RecordValidator.Validate(input, photoCount: 0);
         Assert.True(r.IsValid);
+    }
+
+    [Fact]
+    public void Open_MissingStation_IsInvalid()
+    {
+        var input = ValidOpen();
+        input.StationId = "   ";
+        var r = RecordValidator.Validate(input, photoCount: 0);
+        Assert.Contains("station_id", r.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void Open_StationTooLong_IsInvalid()
+    {
+        var input = ValidOpen();
+        input.StationId = new string('工', RecordValidator.MaxStationLength + 1);
+        var r = RecordValidator.Validate(input, photoCount: 0);
+        Assert.Contains("station_id", r.FieldErrors.Keys);
     }
 
     [Fact]

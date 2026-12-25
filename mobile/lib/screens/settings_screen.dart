@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../data/config_repository.dart';
 import '../data/db.dart';
 import '../data/preview_bus.dart';
 import '../globals.dart';
 import '../models/util.dart';
+import '../services/api_client.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -98,8 +100,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
     ));
     if (ok != true) return;
-    await AppDb.instance.setSetting('server_config', null);
-    await AppDb.instance.setSetting('device_token', null);
+    await ApiClient.instance.clearToken();
+    await ConfigRepository.instance.leaveServer();
     await AppDb.instance.clearMasterCache();
     await PreviewBus.reload();
     _snack('已退出当前服务器；本地记录保持不变。');

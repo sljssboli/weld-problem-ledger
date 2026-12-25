@@ -294,7 +294,7 @@ class ServerConfig {
     this.pairedAt,
   });
 
-  bool get isPaired => serverId != null && token != null && host != null;
+  bool get isPaired => serverId != null && host != null;
 
   Map<String, dynamic> toMap() => {
         'server_id': serverId,
