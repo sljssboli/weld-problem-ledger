@@ -204,7 +204,7 @@ public class CertificateStore
         {
             try
             {
-                var cert = new X509Certificate2(File.ReadAllBytes(PfxPath), (string?)null,
+                var cert = X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(PfxPath), null,
                     X509KeyStorageFlags.Exportable);
                 if (cert.NotAfter > DateTime.Now.AddDays(30)) return cert;
             }
@@ -240,7 +240,7 @@ public class CertificateStore
         catch { /* ignore */ }
         req.CertificateExtensions.Add(san.Build());
         var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(5));
-        return new X509Certificate2(cert.Export(X509ContentType.Pfx), (string?)null, X509KeyStorageFlags.Exportable);
+        return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.Exportable);
     }
 
     public static string Fingerprint(X509Certificate2 cert)

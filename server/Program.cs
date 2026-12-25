@@ -30,11 +30,19 @@ public class Program
         TryRedirectConsole(paths.DataDir);
         try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { /* 无控制台时忽略 */ }
 
+        // --reset-password [新密码]：本机离线重置管理员密码（需先退出托盘服务）
+        var resetIndex = Array.FindIndex(args, a => string.Equals(a, "--reset-password", StringComparison.OrdinalIgnoreCase));
+
         // 单实例互斥
         var mutexName = "Global\\ProblemLedger_" + Db.Sha256Hex(Path.GetFullPath(dataDir))[..16];
         using var mutex = new Mutex(true, mutexName, out var isFirstInstance);
         if (!isFirstInstance)
         {
+            if (resetIndex >= 0)
+            {
+                Console.WriteLine("服务正在运行，请先在系统托盘右键“退出服务（关闭进程）”，再执行 --reset-password。");
+                return 5;
+            }
             Console.WriteLine("服务已在运行，正在打开本机工作台页面...");
             try { OpenBrowser("http://127.0.0.1:17861"); } catch { /* ignore */ }
             return 0;
@@ -53,6 +61,27 @@ public class Program
 
         var settings = new SettingsService(db);
         settings.EnsureInitialized(dataDir);
+
+        if (resetIndex >= 0)
+        {
+            var next = resetIndex + 1 < args.Length ? args[resetIndex + 1] : null;
+            if (string.IsNullOrWhiteSpace(next) || next.StartsWith("--"))
+            {
+                settings.ClearAdminPassword();
+                Console.WriteLine("已清除管理员密码。下次启动将进入首次启动向导，请在浏览器中重新设置管理员密码。");
+                _logWriter?.Flush();
+                return 0;
+            }
+            if (next.Length < 8)
+            {
+                Console.WriteLine("新密码至少 8 位。用法：ProblemLedger.exe --reset-password [新密码]");
+                return 6;
+            }
+            settings.SetAdminPassword(next);
+            Console.WriteLine("管理员密码已重置。请重新启动服务并用新密码登录。");
+            _logWriter?.Flush();
+            return 0;
+        }
         var certs = new CertificateStore(paths, settings.ServerId);
 
         using var loggerFactory = LoggerFactory.Create(b =>

@@ -1281,6 +1281,3 @@ function AiPage({ master, filter, rows, selected, onOpenRecord, onAiApplied }: {
     toast.push('AI 建议不会自动写入台账；请在台账中人工修改字段并保存，服务端会记录版本与审计。', 'info');
   }
 }
-
-// 辅助：打开编辑（保留用于后续扩展）
-export function openRecordEditorPlaceholder() { /* no-op */ }

@@ -78,7 +78,7 @@ public static class ShiftRules
         foreach (var rs in ruleSets)
         {
             if (!DateOnly.TryParse(rs.EffectiveFrom, out var from)) continue;
-            if (msEffectiveDate(rs) is { } to && localDate > to) continue;
+            if (effectiveToDate(rs) is { } to && localDate > to) continue;
             if (localDate < from) continue;
             if (matched == null || string.CompareOrdinal(rs.EffectiveFrom, matched.EffectiveFrom) > 0) matched = rs;
         }
@@ -106,7 +106,7 @@ public static class ShiftRules
         }
         return null;
 
-        static DateOnly? msEffectiveDate(ShiftRuleSet rs)
+        static DateOnly? effectiveToDate(ShiftRuleSet rs)
             => DateOnly.TryParse(rs.EffectiveTo, out var d) ? d : null;
     }
 }

@@ -83,6 +83,38 @@ public class ShiftRulesTests
     }
 
     [Fact]
+    public void Validate_SegmentWithInactiveShift_ReturnsError()
+    {
+        var shifts = Shifts();
+        shifts[1].Active = false;
+        var err = ShiftRules.Validate(DefaultRuleSet(), shifts);
+        Assert.NotNull(err);
+        Assert.Contains("停用", err);
+    }
+
+    [Fact]
+    public void Validate_ZeroLengthSegment_ReturnsError()
+    {
+        var rs = DefaultRuleSet();
+        rs.Segments.Add(new ShiftSegment { ShiftId = "day", StartMinute = 600, EndMinute = 600 });
+        var err = ShiftRules.Validate(rs, Shifts());
+        Assert.NotNull(err);
+        Assert.Contains("长度为 0", err);
+    }
+
+    [Fact]
+    public void Classify_HonorsEffectiveTo()
+    {
+        var rs = DefaultRuleSet();
+        rs.EffectiveFrom = "2020-01-01";
+        rs.EffectiveTo = "2026-11-30";
+        Assert.Null(ShiftRules.Classify(Local(2026, 12, 1, 9, 0), new[] { rs }));
+        var lastDay = ShiftRules.Classify(Local(2026, 11, 30, 9, 0), new[] { rs });
+        Assert.Equal("day", lastDay!.ShiftId);
+        Assert.Equal("2026-11-30", lastDay.BusinessDate);
+    }
+
+    [Fact]
     public void Classify_EarlierThanAllRuleSets_ReturnsNull()
     {
         var dt = Local(2019, 12, 31, 9, 0);

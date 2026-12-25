@@ -1,0 +1,143 @@
+# 测试报告
+
+- **项目**：焊装现场问题台账系统
+- **版本**：`v1.0.12`（含本次「完善项目」改动：`--reset-password`、依赖警告清理、边界测试与交付文档）
+- **报告日期**：2026-12-25
+- **验收基线**：《焊装现场问题台账系统 开发文档 v1.5》§14.2 关键验收用例、§15.4 完成定义
+
+---
+
+## 1. 测试环境
+
+| 项 | 值 |
+|---|---|
+| 操作系统 | Windows 10/11 x64（本机） |
+| 服务端 | ASP.NET Core / .NET SDK 10.0.400（`net10.0-windows`，WinExe） |
+| PC 前端 | Node.js 22.12.0、React 19、TypeScript 5.9、Vite 6.4、AG Grid Community 34 |
+| 手机端 | Flutter 3.50.4 / Dart 3.14.4（本机**无 Android SDK**，APK 由 GitHub Actions `ubuntu-latest` + Java 17 构建） |
+| CI 最近一次构建 | Actions run `51697117396`（tag `v1.0.12`）：`completed / success`，Release 4 个资产齐全 |
+| 冒烟实例 | `publish\ProblemLedger.exe`（win-x64 自包含单文件，本次重新发布），全新临时数据目录 |
+
+---
+
+## 2. 自动化测试结果汇总
+
+| 层次 | 命令 | 结果 |
+|---|---|---|
+| 一键本地验证 | `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly` | **通过** |
+| Web 构建 | `tsc -b && vite build`（含在 VerifyOnly） | 通过（41 modules；JS 1390.60 kB / gzip 394.96 kB，CSS 13.75 kB / gzip 3.54 kB） |
+| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **49 通过 / 0 失败 / 0 跳过** |
+| 服务端 Release 编译 | `dotnet build server\ProblemLedger.Server.csproj -c Release -t:Rebuild` | **0 警告 / 0 错误** |
+| 手机端静态检查 | `flutter analyze` | **No issues found!** |
+| 手机端单元测试 | `flutter test` | **6 通过**（`util_test.dart` 4、`localization_test.dart` 1、`widget_test.dart` 1 占位） |
+| 接口冒烟 | `scripts\smoke.ps1`（全新数据目录实例） | **FAILURES: 0**（全部断言 ok） |
+| 单文件发布 | `scripts\publish.ps1` | 通过，产出 `publish\ProblemLedger.exe`（SHA-256 见发布输出） |
+| 未授权访问 | 无 Cookie 调 `/api/admin/records`；无令牌调 `https://127.0.0.1:17860/api/v1/bootstrap` | 均返回 `401 UNAUTHORIZED` |
+
+### 2.1 服务端单元测试明细（49 个用例）
+
+| 测试文件 | 用例数 | 覆盖点 |
+|---|---|---|
+| `RecordValidatorTests` | 19 | 必填规则（问题描述/发生开始时间/工位自由文本）、工位长度上限与恰好等于上限、图片/文本长度上限、状态非法、非 UUID 记录 ID、结束早于开始（含 open 状态）、结束等于开始合法、格式错误时间、照片数 > 4、任意时间不按“当前时间”拦截 |
+| `ShiftRulesTests` | 18 | 24 小时覆盖校验（空档/重叠/停用班次/零长度段）、默认两班制 8 个边界点（白班开始/结束±1 分、夜班开始、跨零点、00:00、07:59）、跨零点后半段归前一天、生效日期匹配（`effective_from` 取最新、`effective_to` 上界）、UTC 输入换算为服务端时区 |
+| `TimeUtilTests` | 9 | ISO 解析（Z / 显式偏移 / 非法 / 空值）、UTC→中国标准时间（UTC+8）、业务日归属与日起点 UTC、ISO 格式化精度（`+08:00` 与 `.fffZ`） |
+| `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体 / 2 班次 / 5 问题归属 / 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
+
+### 2.2 接口冒烟覆盖（`scripts/smoke.ps1`，`FAILURES: 0`）
+
+| 场景 | 断言结果 |
+|---|---|
+| 首次初始化 + 管理员登录 | `setup: 200`、`admin login` ok、初始台账为空 |
+| 默认主数据 | 4 条线体、2 个班次 |
+| 配对码与设备配对 | 6 位数字；配对成功返回 `device_id` / `device_token` / `server_time`；同一配对码二次使用被拒（400 `PAIR_CODE_INVALID`） |
+| `bootstrap` / `presence` | 返回 4 条线体且 `config_version >= 1`；presence 返回 `server_time`、`config_version`、`server_id` |
+| 照片上传 | `PUT /api/v1/photos/{sha256}` 成功并返回宽高/mime；重复上传幂等；哈希不匹配 400 |
+| 记录创建与幂等 | 新建 version=1，返回服务端计算的 `business_date` / `shift`；同 `Idempotency-Key` 重放仍为 version=1 |
+| 字段校验 | 缺必填字段返回 400 `VALIDATION_ERROR`（`station_id`、`problem` 字段级错误） |
+| PC 人工编辑 | 管理员 GET/PUT 记录 200，version 递增到 2 |
+| 版本冲突 | 设备用旧 `expected_version=1` 提交 → 409 `VERSION_CONFLICT`，`details` 含 `current_version`、`client_expected_version`、`server_record` |
+| 台账/探针/设备/审计 | 列表 total=1；探针 `total_records=1`；设备数 1；审计存在 |
+| 报表 Excel | `POST /api/admin/reports` 返回 xlsx（约 11 KB） |
+| 软删除与恢复 | 删除 200（写 `deleted_at`/`deleted_by`/`delete_reason`、version=3）；恢复 200 |
+
+---
+
+## 3. 本次新增/修改项的验证
+
+| 变更 | 验证方式 | 结果 |
+|---|---|---|
+| 新增 `--reset-password [新密码]` 本机重置管理员密码 | 用发布 exe 对临时数据目录实测 4 种路径 | 服务运行中 → 退出码 **5**；无参数清除 → **0**；新密码 `short`（<8 位）→ **6**；新密码 `NewPass@2026` → **0**；日志依次记录“已清除管理员密码… / 新密码至少 8 位… / 管理员密码已重置…” |
+| 修复 SYSLIB0057（`X509Certificate2` 过时构造）改用 `X509CertificateLoader.LoadPkcs12` | Release 重新编译 + 启动发布 exe（自签证书加载/生成） | 0 警告；证书指纹与 HTTPS 服务正常 |
+| 新增 19 个服务端边界用例 | `dotnet test` | 49/49 通过 |
+| 修正端口检测提示文案（不再声称“时钟差超过 2 分钟会被拒绝提交”） | 编译 + 冒烟 | 通过 |
+| 登录页密码找回提示与实际 `--reset-password` 命令对齐 | Web 构建（`tsc -b && vite build`） | 通过 |
+| 移除未使用的 `openRecordEditorPlaceholder`、Android 模板遗留 TODO 注释 | Web 构建 / `flutter analyze` | 通过 |
+
+---
+
+## 4. 验收用例对照（开发文档 §14.2）
+
+状态说明：**自动化通过** = 本次有自动化结果直接支撑；**部分验证** = 服务端/单元测试覆盖了核心逻辑，但端到端还需真机或现场；**待现场验证** = 依赖真机、现场网络或外网服务，本次环境无法执行。
+
+| # | 验收用例 | 状态 | 证据 / 说明 |
+|---|---|---|---|
+| 1 | 离线记录（飞行模式、杀进程后数据保留） | 待现场验证 | 本机无 Android 设备；本地 SQLite + 照片存储为离线实现，待真机执行 |
+| 2 | 不自动联网（静置 10 分钟无请求） | 部分验证 | 代码审查：无后台定时任务，联网仅由按钮触发；待真机抓包确认 |
+| 3 | 查找服务器（同 WiFi 扫描、可取消、手动兜底） | 待现场验证 | 扫描实现与手动兜底入口已核对；需现场 WiFi/防火墙环境 |
+| 4 | 配对（错误/过期/重复使用被拒，设备列表更新） | 部分验证 | 冒烟覆盖 6 位配对码、一次性使用、配对成功、bootstrap/presence、设备列表；过期与 5 次尝试上限由 `DeviceService` 实现并有单元逻辑，未单独自动化 |
+| 5 | 上传与幂等（照片/记录重试不重复） | 自动化通过 | 冒烟：照片幂等、记录幂等重放、哈希不匹配 400 |
+| 6 | 中断恢复（上传中断不丢数据、无脏记录） | 部分验证 | 本地队列 + 幂等 + 乐观锁机制；待真机断网/杀进程实测 |
+| 7 | 版本冲突（比较并选择，不丢服务端版本） | 部分验证 | 冒烟：409 + 差异数据；手机端差异对比 UI 已实现，待真机操作验证 |
+| 8 | 班次跨零点（23:50/00:10、白班前 1 分钟、报表一致） | 自动化通过 | `ShiftRulesTests` 8 个边界点 + 示例用例 + 生效日期；`TimeUtilTests`；手机预览 `util_test.dart` |
+| 9 | 报表核对（筛选、条数、未关闭数、照片索引） | 部分验证 | 冒烟生成 xlsx 成功；`line-summary/待关闭/照片索引` 表结构已核对（样例报表 `test-report.xlsx`）；条数比对需现场数据 |
+| 10 | 人工编辑（改/补照片/软删/恢复/审计/冲突提示） | 部分验证 | 冒烟覆盖编辑、软删、恢复、审计存在；补照片与手机冲突提示待真机 |
+| 11 | 界面适配（1920×1080 居中、1366×768 可用） | 待现场验证 | 窄屏折叠逻辑已实现（`max-width:1500px` 收起左右栏为抽屉）；需在目标分辨率人工确认 |
+| 12 | 单 exe 部署（干净 Windows 无 .NET） | 部分验证 | 本次单文件发布 + 本机启动 + 探针/健康检查通过；干净机器验收待现场 |
+| 13 | AI 流程（测试连接、发送确认、引用、AI 标识、失败提示） | 部分验证 | 界面与接口已核对（发送确认列明条数/字段/服务商/模型，结果带引用与“AI 生成，需人工复核”）；未配置真实 AI 服务，待用 DeepSeek/厂内网关实测 |
+| 14 | 备份恢复（模拟损坏后恢复） | 待现场验证 | 备份 API 与文件级备份/恢复步骤已写入 [DEPLOYMENT.md](DEPLOYMENT.md) §6；本次未做破坏性恢复演练，现场需演练并登记 |
+| 15 | 权限与安全（撤销设备、证书变化拒绝、未登录拒绝） | 部分验证 | 未登录管理 API 401、无设备令牌 401 已实测；设备撤销、证书固定拒绝待真机 |
+| 16 | 全离线运行（断外网仅局域网） | 待现场验证 | 除 AI 外无公网请求的设计约束；需断网现场验证 |
+| 17 | 手机本地导出（飞行模式导出 zip、可打开 xlsx、照片路径） | 待现场验证 | 导出逻辑（筛选、上限 500 条/2000 张、zip 结构）已核对；待真机导出并解压验证 |
+| 18 | 分享卡片（1080×1920、最多 5 张、系统分享面板） | 待现场验证 | 生成与分享实现已核对；待真机验证微信/企业微信分享 |
+
+---
+
+## 5. 已知限制与未覆盖项
+
+1. **本机无 Android SDK**：APK 只能由 CI 构建；本报告未包含 APK 实机安装结果。CI `v1.0.12` 构建成功（artifact 与 Release 资产已核对）。
+2. **无真机/现场试点**：离线记录、相机权限、扫描失败提示、冲突 UI、分享面板、飞行模式导出等 14.2 中依赖设备与网络环境的用例需按 §14.3 现场试点执行。
+3. **AI 外部服务未实网调用**：超时/限流/无外网错误映射与结果校验逻辑已实现，但未连接真实服务商验证。
+4. **备份恢复演练未执行**：仅有 API/脚本与文档流程，未模拟数据库损坏恢复。
+5. **未做性能与并发压测**：当前定位单管理员、少量配对手机、人工触发上传；无自动同步并发压力。
+6. **未做第三方安全渗透测试**：安全结论基于设计与实现控制（回环管理端、CSRF/Origin 校验、设备令牌、证书指纹固定、DPAPI、审计与软删除）。
+7. **依赖版本提示**：`flutter pub get` 提示 24 个包有更新版本（与当前约束不兼容），不影响构建与测试；升级依赖时需重新核对 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)。
+
+---
+
+## 6. 结论
+
+- 服务端单元测试 49/49、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（6/6）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
+- 与自动化覆盖直接相关的验收用例（5、8）通过；核心逻辑（4、6、7、9、10、13、15）有部分验证；依赖真机/现场/外网的用例（1、2、3、11、12、14、16、17、18）列入现场试点清单，按 [DEPLOYMENT.md](DEPLOYMENT.md) 与开发文档 §14.3 执行后补充本报告。
+
+---
+
+## 7. 复现命令
+
+```powershell
+# 全量本地验证（web 构建 + 49 项服务端单测 + flutter analyze/test）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
+
+# 仅服务端单测 / 仅编译
+dotnet test tests\ProblemLedger.Server.Tests -v q --nologo
+dotnet build server\ProblemLedger.Server.csproj -c Release -t:Rebuild -v q --nologo
+
+# 接口冒烟（全新临时数据目录 + 无托盘）
+Stop-Process -Id <旧PID> -Force -ErrorAction SilentlyContinue
+Remove-Item D:\6666\tmp-smoke-data -Recurse -Force -ErrorAction SilentlyContinue
+$p = Start-Process -FilePath 'D:\6666\ProblemLedger\publish\ProblemLedger.exe' `
+  -ArgumentList '--no-open','--no-tray','--data-dir','D:\6666\tmp-smoke-data' -PassThru
+Start-Sleep -Seconds 6
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1     # 期望 FAILURES: 0
+Stop-Process -Id $p.Id -Force
+Remove-Item D:\6666\tmp-smoke-data -Recurse -Force
+```

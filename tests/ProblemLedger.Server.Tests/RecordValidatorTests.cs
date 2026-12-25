@@ -116,6 +116,73 @@ public class RecordValidatorTests
     }
 
     [Fact]
+    public void InvalidStatus_IsInvalid()
+    {
+        var input = ValidOpen();
+        input.Status = "draft";
+        var r = RecordValidator.Validate(input, 0);
+        Assert.Contains("status", r.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void NonUuidId_IsInvalid()
+    {
+        var input = ValidOpen();
+        input.Id = "record-1";
+        var r = RecordValidator.Validate(input, 0);
+        Assert.Contains("id", r.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void OverlongTextFields_AreInvalid()
+    {
+        var input = ValidOpen();
+        input.Problem = new string('问', RecordValidator.MaxProblemLength + 1);
+        input.Analysis = new string('析', RecordValidator.MaxAnalysisLength + 1);
+        input.Resolution = new string('解', RecordValidator.MaxResolutionLength + 1);
+        var r = RecordValidator.Validate(input, 0);
+        Assert.Contains("problem", r.FieldErrors.Keys);
+        Assert.Contains("analysis", r.FieldErrors.Keys);
+        Assert.Contains("resolution", r.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void StationAtMaxLength_IsValid()
+    {
+        var input = ValidOpen();
+        input.StationId = new string('工', RecordValidator.MaxStationLength);
+        Assert.True(RecordValidator.Validate(input, 0).IsValid);
+    }
+
+    [Fact]
+    public void EndEqualsStart_IsValid()
+    {
+        var input = ValidOpen();
+        input.OccurredEnd = input.OccurredStart;
+        Assert.True(RecordValidator.Validate(input, 0).IsValid);
+    }
+
+    [Fact]
+    public void Open_EndBeforeStart_IsInvalid()
+    {
+        var input = ValidOpen();
+        input.OccurredEnd = Now.AddMinutes(-40).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        var r = RecordValidator.Validate(input, 0);
+        Assert.Contains("occurred_end", r.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void MalformedTimes_AreInvalid()
+    {
+        var input = ValidOpen();
+        input.OccurredStart = "tomorrow";
+        input.OccurredEnd = "later";
+        var r = RecordValidator.Validate(input, 0);
+        Assert.Contains("occurred_start", r.FieldErrors.Keys);
+        Assert.Contains("occurred_end", r.FieldErrors.Keys);
+    }
+
+    [Fact]
     public void ArbitraryTimes_AreValid_NoCurrentTimeCheck()
     {
         var future = ValidOpen();

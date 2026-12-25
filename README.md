@@ -12,8 +12,12 @@
 | `scripts/publish.ps1` | 单 exe 发布脚本（win-x64 自包含） |
 | `scripts/release.ps1` | 发布脚本：同步版本号 → 本地验证 → 提交 → 打 tag → 推送（git 失败回退 GitHub REST API） |
 | `docs/BUILD_AND_RELEASE.md` | 打包 / 发布 / 分发 / 运行参数 / 踩坑清单（Agent 操作手册） |
+| `docs/DEPLOYMENT.md` | 部署手册：首次部署、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移、故障排查 |
+| `docs/USER_GUIDE.md` | 使用说明：手机端（配对/记录/上传/冲突/本地导出/分享卡片）与 PC 工作台（台账/探针/报表/AI/主数据/审计） |
+| `docs/TEST_REPORT.md` | 测试报告：单元/冒烟/构建结果与 §14.2 验收用例对照 |
+| `THIRD_PARTY_LICENSES.md` | 第三方依赖与许可证清单（NuGet / npm / pub） |
 | `AGENTS.md` | 给后续 Agent 的仓库入口说明与必守约定 |
-| `tests/ProblemLedger.Server.Tests` | 服务端单元测试（班次跨零点/边界、校验规则） |
+| `tests/ProblemLedger.Server.Tests` | 服务端单元测试（班次跨零点/边界、校验规则、时间换算、设置与管理员密码） |
 
 ## 快速开始（开发）
 
@@ -55,6 +59,9 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 运行时数据在 exe 同目录 `data/`（数据库 `ledger.db`、`photos/`、`certs/`、`backups/`、`logs/`），服务日志写入 `data/logs/server.log`。
 启动后不显示命令行窗口，收敛为 Windows 系统托盘图标：双击托盘图标或右键“打开本机工作台”打开工作台；右键“退出服务（关闭进程）”停止服务端（首次运行尚未设置管理员密码时会自动打开浏览器）。
 可用 `--data-dir <目录>` 或环境变量 `PROBLEMLEDGER_DATA_DIR` 指定数据目录；`--no-open` 不自动打开浏览器；`--open` 强制启动时打开浏览器；`--no-tray` 不创建托盘图标（调试/无桌面环境用）。
+忘记管理员密码：在托盘退出服务后执行 `ProblemLedger.exe --reset-password`（清除密码，下次启动进入首次启动向导）或 `ProblemLedger.exe --reset-password <新密码>`（至少 8 位），详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) §3.3。
+
+现场部署与日常使用请分别阅读 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 与 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)；测试结果见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 
 ## 测试
 

@@ -137,6 +137,12 @@ public class SettingsService
         _db.SetSetting("admin_password_hash", packed, conn);
     }
 
+    public void ClearAdminPassword()
+    {
+        using var conn = _db.Open();
+        _db.SetSetting("admin_password_hash", "", conn);
+    }
+
     public bool VerifyAdminPassword(string password)
     {
         var packed = GetAdminPasswordHash();

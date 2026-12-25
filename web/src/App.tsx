@@ -123,7 +123,7 @@ export default function App() {
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus autoComplete="current-password" onKeyDown={(e) => { if (e.key === 'Enter') doLogin(); }} />
           </div>
           <button className="btn-primary" onClick={doLogin} disabled={busy}>{busy ? '登录中…' : '登录'}</button>
-          <p className="small muted" style={{ marginTop: 12 }}>忘记密码：停止服务后使用服务端本机重置命令重新设置（不提供在线找回）。</p>
+          <p className="small muted" style={{ marginTop: 12 }}>忘记密码：在托盘退出服务后，以命令 `ProblemLedger.exe --reset-password` 清除密码并重新进入首次启动向导（不提供在线找回）。</p>
         </div>
       </div>
     );

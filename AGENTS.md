@@ -14,6 +14,10 @@
 | `contracts/openapi.json` | 接口契约概要（改接口时同步更新） |
 | `tests/ProblemLedger.Server.Tests` | 服务端单元测试（xUnit，`net10.0-windows`） |
 | `docs/BUILD_AND_RELEASE.md` | **打包/发布/分发/运行参数/踩坑清单** |
+| `docs/DEPLOYMENT.md` | 现场部署与运维手册（防火墙/自启/备份恢复/升级/密码重置/故障排查） |
+| `docs/USER_GUIDE.md` | 手机端与 PC 工作台使用说明 |
+| `docs/TEST_REPORT.md` | 测试报告与 §14.2 验收用例对照（改动测试后同步更新） |
+| `THIRD_PARTY_LICENSES.md` | 第三方依赖许可证清单（升级依赖后重新核对） |
 
 ## 常用命令（仓库根目录，Windows PowerShell）
 
@@ -53,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 - **时间与班次**：`occurred_start` 由服务端按 `shift_rule_sets`（按生效日期匹配、覆盖 24h、不重叠）计算 `business_date`/`shift`；跨零点后半段归前一天。
 - **同步模型**：照片先 `PUT /api/v1/photos/{sha256}`（内容寻址幂等），再 `POST /api/v1/records`（`expected_version` 乐观锁 + `Idempotency-Key`；冲突返回 409 `VERSION_CONFLICT`）。手机端联网动作全部由用户点击触发，无后台自动同步。
 - **安全**：管理员单密码（PBKDF2 120k）+ HttpOnly/SameSite=Strict Cookie + `X-CSRF-Token`；手机端自签证书指纹固定；AI Key 用 DPAPI 加密只写不读；所有删除为软删除并写审计。**不要把管理员密码、令牌、keystore 等敏感信息写入仓库或文档。**
-- **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>`；单实例互斥（重复启动只打开工作台）。
+- **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>` / `--reset-password [新密码]`（本机离线重置管理员密码：退出码 0 成功 / 5 服务仍在运行 / 6 新密码不足 8 位）；单实例互斥（重复启动只打开工作台）。
 - **前端/手机显示**：线体/工位/问题归属在列表与卡片中使用名称（来自主数据缓存），不要直接显示 ID；时间选择器需要 `flutter_localizations` 的 zh_CN delegates（`MaterialApp` 已配置）。
 
 ## 提交与仓库惯例

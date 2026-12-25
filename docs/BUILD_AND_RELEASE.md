@@ -6,6 +6,7 @@
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
 - 当前版本：`v1.0.12`
 - 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
+- 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 
 ---
 
@@ -320,6 +321,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 | `--no-open` | 启动时不打开浏览器（已初始化过的数据目录默认不打开） |
 | `--open` | 强制启动时打开浏览器 |
 | `--no-tray` | 不创建托盘图标（调试 / 无桌面 / 自动化测试用） |
+| `--reset-password [新密码]` | 本机离线重置管理员密码（需先在托盘退出服务；无参数=清除密码进入首次启动向导，带参数=直接设为新密码 ≥8 位；退出码 0/5/6，结果写 `data/logs/server.log`） |
 
 - 监听：`https://0.0.0.0:17860`（手机/局域网，自签证书 + 指纹固定）+ `http://127.0.0.1:17861`（本机工作台，内嵌 SPA）。
 - 运行数据：`data/ledger.db`（SQLite WAL）、`data/photos/`、`data/certs/`、`data/backups/`、日志 `data/logs/server.log`（超 5MB 轮转为 `server.old.log`）。
