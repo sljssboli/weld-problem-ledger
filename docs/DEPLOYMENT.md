@@ -292,6 +292,7 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
 ### 7.2 升级手机 APK
 
 - 仓库 Secrets 未配置正式签名时，CI 用不同 debug 签名构建 → **安装新 APK 前必须先卸载旧版**（系统会提示“解析包错误/签名不一致”）。
+- 若安装时提示“安装包没有签名文件”：v1.0.15 及更早的 APK 只写了 v2 签名（部分旧设备/国产 ROM 安装器只认 `META-INF/CERT.RSA` 这类 v1 签名）；v1.0.16 起 release 构建强制 v1+v2+v3 签名。同时手机需 Android 8.0 及以上（minSdk 26）。
 - 卸载会清除本机未上传记录：先“上传待传记录”或“导出本机台账（zip）”留存，再卸载安装。
 - 配置仓库 Secrets（`ANDROID_KEYSTORE_BASE64` / `_PASSWORD` / `_KEY_PASSWORD` / `_KEY_ALIAS`）后为固定签名，可直接覆盖升级（见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md) §4.5）。
 

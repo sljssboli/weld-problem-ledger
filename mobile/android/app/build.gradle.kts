@@ -60,11 +60,18 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) {
+            val releaseSigning = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
             }
+            // 强制 v1(JAR)+v2+v3 三种签名同时写入 APK：
+            // minSdk 26 时 AGP 默认只写 v2，部分旧设备/国产 ROM 的安装器只认 v1（META-INF/*.RSA|SF），
+            // 会提示“安装包没有签名文件”；Android 11+ 又要求 v2 及以上，所以三种都要有。
+            releaseSigning.enableV1Signing = true
+            releaseSigning.enableV2Signing = true
+            releaseSigning.enableV3Signing = true
+            signingConfig = releaseSigning
         }
     }
 }
