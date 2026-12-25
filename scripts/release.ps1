@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-  发布辅助脚本：同步三处版本号 -> 本地验证 -> 提交 -> 打 tag -> 推送到 GitHub（git push 失败时回退 GitHub REST API）。
+  发布辅助脚本：同步四处版本号 -> 本地验证 -> 提交 -> 打 tag -> 推送到 GitHub（git push 失败时回退 GitHub REST API）。
 
 .DESCRIPTION
-  - 版本号三处：mobile/pubspec.yaml (X.Y.Z+N)、mobile/lib/globals.dart (appVersion)、server/ProblemLedger.Server.csproj (<Version>)
+  - 版本号四处：mobile/pubspec.yaml (X.Y.Z+N)、mobile/lib/globals.dart (appVersion)、server/ProblemLedger.Server.csproj (<Version>)、web/package.json (version)
   - 推送 tag vX.Y.Z 会触发 .github/workflows/build.yml 构建 Android APK + Windows 单 exe 并发布 GitHub Release
   - 详见 docs/BUILD_AND_RELEASE.md
 
@@ -145,7 +145,9 @@ function Set-Versions([string]$NewVersion, [int]$NewBuild) {
   $edits = @(
     @{ Path = 'mobile\pubspec.yaml'; Pattern = '(?m)^version:\s*\d+\.\d+\.\d+\+\d+\s*$'; Replace = "version: $NewVersion+$NewBuild" },
     @{ Path = 'mobile\lib\globals.dart'; Pattern = "const String appVersion = '\d+\.\d+\.\d+';"; Replace = "const String appVersion = '$NewVersion';" },
-    @{ Path = 'server\ProblemLedger.Server.csproj'; Pattern = '<Version>\d+\.\d+\.\d+</Version>'; Replace = "<Version>$NewVersion</Version>" }
+    @{ Path = 'server\ProblemLedger.Server.csproj'; Pattern = '<Version>\d+\.\d+\.\d+</Version>'; Replace = "<Version>$NewVersion</Version>" },
+    @{ Path = 'web\package.json'; Pattern = '"version":\s*"\d+\.\d+\.\d+"'; Replace = '"version": "' + $NewVersion + '"' },
+    @{ Path = 'web\package-lock.json'; Pattern = '("name": "problem-ledger-web",\s*\r?\n\s*"version": ")\d+\.\d+\.\d+(")'; Replace = '${1}' + $NewVersion + '${2}' }
   )
   foreach ($e in $edits) {
     $full = Join-Path $root $e.Path

@@ -113,7 +113,6 @@ public class WebServerHost
         builder.Services.AddSingleton(_certs);
         builder.Services.AddSingleton<Db>(_ => new Db(_paths.DataDir));
         builder.Services.AddSingleton(_settings);
-        builder.Services.AddSingleton<SettingsService>();
         builder.Services.AddSingleton<SecretProtector>();
         builder.Services.AddSingleton<MasterDataService>();
         builder.Services.AddSingleton<AuditServiceQueries>();
@@ -138,6 +137,22 @@ public class WebServerHost
         });
 
         var app = builder.Build();
+        // 管理接口仅允许本机回环访问：17860 端口对局域网只提供 /api/v1 手机端接口
+        app.Use(async (ctx, next) =>
+        {
+            if (ctx.Request.Path.StartsWithSegments("/api/admin", StringComparison.OrdinalIgnoreCase)
+                && !NetworkUtil.IsLoopback(ctx.Connection.RemoteIpAddress))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                await ctx.Response.WriteAsJsonAsync(new
+                {
+                    error = new { code = ErrorCodes.Forbidden, message = "管理接口仅允许在本机（127.0.0.1）访问。" }
+                });
+                return;
+            }
+            await next();
+        });
         app.UseMiddleware<EmbeddedSpaMiddleware>();
         app.Use(async (ctx, next) =>
         {

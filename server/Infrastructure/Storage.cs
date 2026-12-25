@@ -178,10 +178,6 @@ public class PhotoStore
         _ => "application/octet-stream"
     };
 
-    public void DeleteOrphaned(string sha256)
-    {
-        // 删除引用不立即删除文件（文档 §7.3），预留清理入口
-    }
 }
 
 public class CertificateStore
@@ -274,5 +270,13 @@ public static class NetworkUtil
         catch { /* ignore */ }
         if (result.Count == 0) result.Add(IPAddress.Loopback);
         return result.Distinct().ToList();
+    }
+
+    /// <summary>是否为回环来源（127.0.0.0/8、::1 及 IPv4 映射地址）；null 视为进程内调用。</summary>
+    public static bool IsLoopback(IPAddress? address)
+    {
+        if (address == null) return true;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        return IPAddress.IsLoopback(address);
     }
 }

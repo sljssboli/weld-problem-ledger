@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
 
 ```powershell
 # 升版本 → 本地验证 → 提交 → 打 tag vX.Y.Z → 推送（CI 自动构建 APK + exe 并发布 GitHub Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.14 -Push
 
 # 仅本地验证（web 构建 + dotnet test + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
@@ -91,5 +91,5 @@ flutter build apk --release
 - 手机端任何联网动作由用户点击触发（查找服务器 / 检查服务器状态 / 上传待传记录），无后台扫描与自动同步。
 - 手机端离线导出 zip 与分享卡片（1080×1920，单次最多 5 张）不依赖服务器、不联网，只含本机记录。
 - AI 只在 PC 端人工确认后由服务端调用 OpenAI 兼容接口；Key 用 Windows DPAPI 加密，只写不读；结果带引用与校验，不自动写入台账。
-- 管理员单密码（PBKDF2 120k 次）+ HttpOnly/SameSite=Strict 会话 Cookie + CSRF 校验。
+- 管理员单密码（PBKDF2 120k 次）+ HttpOnly/SameSite=Strict 会话 Cookie + CSRF 校验；`/api/admin/*` 仅允许本机回环来源（局域网访问返回 403）。
 - 删除均为软删除并可恢复，修改/删除/重新归类/配对/主数据变更/AI 配置均写审计日志。

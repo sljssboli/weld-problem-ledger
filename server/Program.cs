@@ -138,6 +138,7 @@ public class Program
                     var cutoff = TimeUtil.ToUtcIso(DateTimeOffset.UtcNow.AddDays(-30));
                     Dapper.SqlMapper.Execute(conn, "DELETE FROM sync_request_log WHERE created_at < @cutoff", new { cutoff });
                     new DeviceService(db).CleanupExpired();
+                    new SessionService(db, settings).CleanupExpired();
                 }
                 catch { /* ignore */ }
                 try { await Task.Delay(TimeSpan.FromHours(24), cleanupCts.Token); } catch { break; }

@@ -4,7 +4,7 @@
 所有命令均以仓库根目录为工作目录（Windows PowerShell）。
 
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
-- 当前版本：`v1.0.13`
+- 当前版本：`v1.0.14`
 - 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
 - 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 
@@ -67,13 +67,14 @@ $env:Path = 'D:\6666\.tools\node\node-v22.12.0-win-x64;' + $env:Path
 
 ---
 
-## 2. 版本号规则（三处必须同步）
+## 2. 版本号规则（四处必须同步）
 
 | 文件 | 内容 | 说明 |
 |---|---|---|
 | `mobile/pubspec.yaml` | `version: X.Y.Z+N` | `+N` 为本地构建号，每次发布 +1（CI 会用 tag 重算，见下） |
 | `mobile/lib/globals.dart` | `const String appVersion = 'X.Y.Z';` | 手机端显示/上报版本 |
 | `server/ProblemLedger.Server.csproj` | `<Version>X.Y.Z</Version>` | 经 `server/Domain/AppInfo.cs` 输出到 `/api/v1/probe`、`/api/admin/probe`、启动日志 |
+| `web/package.json` | `"version": "X.Y.Z"` | PC 工作台版本号（与 `package-lock.json` 根条目保持一致） |
 
 CI 的 Android job 用 tag 名（或 `workflow_dispatch` 输入）推导：
 
@@ -81,7 +82,7 @@ CI 的 Android job 用 tag 名（或 `workflow_dispatch` 输入）推导：
 - `versionCode = major*10000 + minor*100 + patch`（如 `1.0.13 → 10013`）
 - 通过 `flutter build apk --release --build-name=... --build-number=...` 覆盖
 
-> 推荐用 `scripts\release.ps1 -Version 1.0.13` 自动同步这三处，避免漏改。
+> 推荐用 `scripts\release.ps1 -Version 1.0.13` 自动同步这四处，避免漏改。
 
 ---
 
@@ -187,7 +188,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Pu
 #    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v1.0.13
 ```
 
-脚本行为：改三处版本号 → 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z`。
+脚本行为：改四处版本号 → 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z`。
 `git push` 因网络失败时，脚本会自动回退到 GitHub REST API 推送（见 §4.4）。
 
 常用开关：
@@ -207,7 +208,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Pu
 ### 4.3 手动发布（脚本不可用时）
 
 ```powershell
-# 1) 改 3 处版本号：mobile/pubspec.yaml(X.Y.Z+N)、mobile/lib/globals.dart、server/ProblemLedger.Server.csproj
+# 1) 改 4 处版本号：mobile/pubspec.yaml(X.Y.Z+N)、mobile/lib/globals.dart、server/ProblemLedger.Server.csproj、web/package.json
 # 2) 重建 Web 使 server/wwwroot/index.html 与代码一致，并跑验证（§3）
 # 3) 提交
 git add -A
@@ -352,7 +353,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 
 ## 7. 发布检查清单
 
-- [ ] 版本号三处一致（`mobile/pubspec.yaml`、`mobile/lib/globals.dart`、`server/ProblemLedger.Server.csproj`）
+- [ ] 版本号四处一致（`mobile/pubspec.yaml`、`mobile/lib/globals.dart`、`server/ProblemLedger.Server.csproj`、`web/package.json`）
 - [ ] `npm run build` 已执行，`server/wwwroot/index.html` 已更新
 - [ ] `dotnet test` 通过；`flutter analyze` 无 issues；`flutter test` 通过
 - [ ] 改过接口时：全新数据目录跑 `scripts/smoke.ps1` 得 `FAILURES: 0`

@@ -1,7 +1,7 @@
 # 第三方依赖与许可证清单
 
 本工程分发三个产物：Windows 单 exe（`server/`，.NET 10）、内嵌 PC 前端（`web/`，React + AG Grid Community）、Android APK（`mobile/`，Flutter）。
-下表汇总各产物的直接依赖与传递依赖许可证，数据提取日期 **2026-12-25**（对应版本 `v1.0.13`）。
+下表汇总各产物的直接依赖与传递依赖许可证，数据提取日期 **2026-12-25**（对应版本 `v1.0.14`）。
 
 > 说明：
 > - 版本以锁文件解析的实际安装版本为准（`web/package-lock.json`、`mobile/pubspec.lock`、`server/obj/project.assets.json`）。

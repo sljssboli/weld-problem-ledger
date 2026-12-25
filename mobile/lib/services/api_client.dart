@@ -27,7 +27,7 @@ class ApiClient {
 
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
 
-  Dio _createDio(String host, int port, {String? pinnedFingerprint, bool acceptAnyDuringPairing = false}) {
+  Dio _createDio(String host, int port, {String? pinnedFingerprint, bool acceptAnyDuringPairing = false, void Function(String fingerprint)? onCertificateSeen}) {
     final dio = Dio(BaseOptions(
       baseUrl: 'https://$host:$port',
       connectTimeout: const Duration(seconds: 4),
@@ -40,9 +40,10 @@ class ApiClient {
         final client = HttpClient();
         client.connectionTimeout = const Duration(seconds: 4);
         client.badCertificateCallback = (cert, host, port) {
+          final fp = fingerprintOfDer(cert.der);
+          onCertificateSeen?.call(fp);
           if (acceptAnyDuringPairing) return true;
           if (pinnedFingerprint == null || pinnedFingerprint.isEmpty) return false;
-          final fp = fingerprintOfDer(cert.der);
           return fp.toLowerCase() == pinnedFingerprint.toLowerCase();
         };
         return client;
@@ -87,16 +88,25 @@ class ApiClient {
     await ConfigRepository.instance.saveToken(null);
   }
 
-  /// 探针：扫描阶段不信任自签证书（只读取服务信息，不发送任何凭据）。
+  /// 探针：扫描阶段不发送任何凭据，但会记录 TLS 握手时实际看到的证书指纹，
+  /// 并要求与服务端探针响应中声明的 cert_fingerprint 一致，得到可供后续配对固定（pin）的指纹。
   Future<Map<String, dynamic>?> probe(String host, int port, {Duration timeout = const Duration(seconds: 3)}) async {
-    final dio = _createDio(host, port, acceptAnyDuringPairing: true);
+    String? seenFingerprint;
+    final dio = _createDio(host, port, acceptAnyDuringPairing: true, onCertificateSeen: (fp) => seenFingerprint ??= fp);
     try {
       final resp = await dio.get('/api/v1/probe', options: Options(receiveTimeout: timeout, sendTimeout: timeout));
       if (resp.statusCode == 200 && resp.data is Map) {
         final map = Map<String, dynamic>.from(resp.data as Map);
-        if (map['service'] == 'weld-problem-ledger') {
-          return map;
+        if (map['service'] != 'weld-problem-ledger') return null;
+        final declared = ((map['cert_fingerprint'] as String?) ?? '').toLowerCase();
+        final seen = seenFingerprint?.toLowerCase() ?? '';
+        if (declared.isNotEmpty && seen.isNotEmpty && declared != seen) {
+          return null; // 响应声明的指纹与握手证书不一致，拒绝该候选
         }
+        final verified = declared.isNotEmpty ? declared : seen;
+        if (verified.isEmpty) return null; // 没有可用指纹，无法安全配对
+        map['cert_fingerprint'] = verified;
+        return map;
       }
       return null;
     } catch (_) {
@@ -114,7 +124,11 @@ class ApiClient {
     required String appVersion,
     required String certFingerprint,
   }) async {
-    final dio = _createDio(host, port, pinnedFingerprint: certFingerprint, acceptAnyDuringPairing: true);
+    if (certFingerprint.isEmpty) {
+      throw ApiException('CERT_CHANGED', '缺少服务器证书指纹，无法校验服务器身份，请重新扫描服务器后再配对。');
+    }
+    // 配对请求必须固定到探针已核验的证书指纹上，防止配对码/设备令牌在握手阶段被中间人截取
+    final dio = _createDio(host, port, pinnedFingerprint: certFingerprint);
     try {
       final resp = await dio.post('/api/v1/pair', data: {
         'pairing_code': pairingCode,

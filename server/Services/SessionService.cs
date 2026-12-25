@@ -66,6 +66,12 @@ public class SessionService
         conn.Execute("DELETE FROM sessions");
     }
 
+    public void CleanupExpired()
+    {
+        using var conn = _db.Open();
+        conn.Execute("DELETE FROM sessions WHERE expires_at <= @now", new { now = TimeUtil.NowUtcIso() });
+    }
+
     public bool TryLogin(string password, out string? sessionId, out string? error)
     {
         sessionId = null;

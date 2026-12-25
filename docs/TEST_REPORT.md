@@ -1,7 +1,7 @@
 # 测试报告
 
 - **项目**：焊装现场问题台账系统
-- **版本**：`v1.0.13`（含本次「完善项目」改动：`--reset-password`、依赖警告清理、边界测试与交付文档）
+- **版本**：`v1.0.14`（含整改：管理接口回环限制、更新记录字段保留语义、幂等事务化、手机端配对指纹固定、去除反射与死代码、服务端测试扩充至 65 项）
 - **报告日期**：2026-12-25
 - **验收基线**：《焊装现场问题台账系统 开发文档 v1.5》§14.2 关键验收用例、§15.4 完成定义
 
@@ -26,7 +26,7 @@
 |---|---|---|
 | 一键本地验证 | `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly` | **通过** |
 | Web 构建 | `tsc -b && vite build`（含在 VerifyOnly） | 通过（41 modules；JS 1390.60 kB / gzip 394.96 kB，CSS 13.75 kB / gzip 3.54 kB） |
-| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **49 通过 / 0 失败 / 0 跳过** |
+| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **65 通过 / 0 失败 / 0 跳过** |
 | 服务端 Release 编译 | `dotnet build server\ProblemLedger.Server.csproj -c Release -t:Rebuild` | **0 警告 / 0 错误** |
 | 手机端静态检查 | `flutter analyze` | **No issues found!** |
 | 手机端单元测试 | `flutter test` | **6 通过**（`util_test.dart` 4、`localization_test.dart` 1、`widget_test.dart` 1 占位） |
@@ -34,7 +34,7 @@
 | 单文件发布 | `scripts\publish.ps1` | 通过，产出 `publish\ProblemLedger.exe`（SHA-256 见发布输出） |
 | 未授权访问 | 无 Cookie 调 `/api/admin/records`；无令牌调 `https://127.0.0.1:17860/api/v1/bootstrap` | 均返回 `401 UNAUTHORIZED` |
 
-### 2.1 服务端单元测试明细（49 个用例）
+### 2.1 服务端单元测试明细（65 个用例）
 
 | 测试文件 | 用例数 | 覆盖点 |
 |---|---|---|
@@ -42,6 +42,8 @@
 | `ShiftRulesTests` | 18 | 24 小时覆盖校验（空档/重叠/停用班次/零长度段）、默认两班制 8 个边界点（白班开始/结束±1 分、夜班开始、跨零点、00:00、07:59）、跨零点后半段归前一天、生效日期匹配（`effective_from` 取最新、`effective_to` 上界）、UTC 输入换算为服务端时区 |
 | `TimeUtilTests` | 9 | ISO 解析（Z / 显式偏移 / 非法 / 空值）、UTC→中国标准时间（UTC+8）、业务日归属与日起点 UTC、ISO 格式化精度（`+08:00` 与 `.fffZ`） |
 | `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体 / 2 班次 / 5 问题归属 / 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
+| `RecordsServiceTests` | 9 | 真实 SQLite + 临时数据目录：创建时线体名称/归属快照；更新未提供 `line_id`/`ownership_id`/`analysis`/`resolution` 时保留原值；显式空串清空；幂等键重放不产生新版本；幂等键复用但请求内容不同 409；旧版本冲突 409 不覆盖；`conflict_resolved=true` 覆盖并升版本；查询结果类型化且照片批量加载；保存结果 JSON 字段名符合手机端契约（`business_date`/`shift`/`shift_rule_set_id`/`server_time`） |
+| `NetworkUtilTests` | 7 | 回环判断：`127.0.0.1`、`127.8.9.10`、`::1`、`::ffff:127.0.0.1` 为真；`192.168.1.20`、`::ffff:192.168.1.20` 为假；`null` 视为进程内调用 |
 
 ### 2.2 接口冒烟覆盖（`scripts/smoke.ps1`，`FAILURES: 0`）
 
@@ -72,6 +74,12 @@
 | 修正端口检测提示文案（不再声称“时钟差超过 2 分钟会被拒绝提交”） | 编译 + 冒烟 | 通过 |
 | 登录页密码找回提示与实际 `--reset-password` 命令对齐 | Web 构建（`tsc -b && vite build`） | 通过 |
 | 移除未使用的 `openRecordEditorPlaceholder`、Android 模板遗留 TODO 注释 | Web 构建 / `flutter analyze` | 通过 |
+| 整改：`/api/admin/*` 强制仅回环来源可访问（非回环 403），`NetworkUtil.IsLoopback` 辅助函数 | `dotnet test`（`NetworkUtilTests`）+ Release 编译 0 警告；局域网实际 403 待现场验证 | 通过（判断函数自动化） |
+| 整改：更新记录时 `line_id`/`ownership_id`/`analysis`/`resolution` 未提供（null）保留原值与快照，`""` 显式清空 | `dotnet test`（`RecordsServiceTests` 3 个更新语义用例） | 通过 |
+| 整改：幂等缓存写入与记录保存在同一事务；幂等键复用但内容不同 409；旧版本冲突不覆盖；`conflict_resolved=true` 覆盖 | `dotnet test`（`RecordsServiceTests` 4 个用例） | 通过 |
+| 整改：查询结果类型化（`RecordQueryResult`/`RecordSaveResult`）替代反射取值；照片改为批量查询（消除 N+1） | `dotnet test`（查询返回类型与照片加载、JSON 字段名契约用例）+ Release 编译 | 通过 |
+| 整改：手机端探针校验响应指纹与 TLS 握手证书一致，配对请求固定该指纹（不再接受任意证书） | `flutter analyze` / `flutter test`；真机配对与证书替换拒绝待现场验证 | 通过（静态检查与单测） |
+| 整改：AI Key 不再解密回显（固定掩码）；移除死代码（`WithTransactionAsync`、`DeleteOrphaned`、未用常量）、重复 DI 注册；会话过期清理纳入每日任务；Web 版本号纳入发布脚本（四处同步） | Release 编译 / `flutter analyze` / 版本脚本检查 | 通过 |
 
 ---
 
@@ -84,7 +92,7 @@
 | 1 | 离线记录（飞行模式、杀进程后数据保留） | 待现场验证 | 本机无 Android 设备；本地 SQLite + 照片存储为离线实现，待真机执行 |
 | 2 | 不自动联网（静置 10 分钟无请求） | 部分验证 | 代码审查：无后台定时任务，联网仅由按钮触发；待真机抓包确认 |
 | 3 | 查找服务器（同 WiFi 扫描、可取消、手动兜底） | 待现场验证 | 扫描实现与手动兜底入口已核对；需现场 WiFi/防火墙环境 |
-| 4 | 配对（错误/过期/重复使用被拒，设备列表更新） | 部分验证 | 冒烟覆盖 6 位配对码、一次性使用、配对成功、bootstrap/presence、设备列表；过期与 5 次尝试上限由 `DeviceService` 实现并有单元逻辑，未单独自动化 |
+| 4 | 配对（错误/过期/重复使用被拒，设备列表更新） | 部分验证 | 冒烟覆盖 6 位配对码、一次性使用、配对成功、bootstrap/presence、设备列表；过期与 5 次尝试上限由 `DeviceService` 实现并有单元逻辑，未单独自动化；配对请求已固定探针核验过的证书指纹，真机验证待现场 |
 | 5 | 上传与幂等（照片/记录重试不重复） | 自动化通过 | 冒烟：照片幂等、记录幂等重放、哈希不匹配 400 |
 | 6 | 中断恢复（上传中断不丢数据、无脏记录） | 部分验证 | 本地队列 + 幂等 + 乐观锁机制；待真机断网/杀进程实测 |
 | 7 | 版本冲突（比较并选择，不丢服务端版本） | 部分验证 | 冒烟：409 + 差异数据；手机端差异对比 UI 已实现，待真机操作验证 |
@@ -95,7 +103,7 @@
 | 12 | 单 exe 部署（干净 Windows 无 .NET） | 部分验证 | 本次单文件发布 + 本机启动 + 探针/健康检查通过；干净机器验收待现场 |
 | 13 | AI 流程（测试连接、发送确认、引用、AI 标识、失败提示） | 部分验证 | 界面与接口已核对（发送确认列明条数/字段/服务商/模型，结果带引用与“AI 生成，需人工复核”）；未配置真实 AI 服务，待用 DeepSeek/厂内网关实测 |
 | 14 | 备份恢复（模拟损坏后恢复） | 待现场验证 | 备份 API 与文件级备份/恢复步骤已写入 [DEPLOYMENT.md](DEPLOYMENT.md) §6；本次未做破坏性恢复演练，现场需演练并登记 |
-| 15 | 权限与安全（撤销设备、证书变化拒绝、未登录拒绝） | 部分验证 | 未登录管理 API 401、无设备令牌 401 已实测；设备撤销、证书固定拒绝待真机 |
+| 15 | 权限与安全（撤销设备、证书变化拒绝、未登录拒绝） | 部分验证 | 未登录管理 API 401、无设备令牌 401 已实测；`/api/admin/*` 非回环来源 403 由中间件强制（`NetworkUtil.IsLoopback` 有单测，局域网端到端待现场）；设备撤销、证书固定拒绝待真机 |
 | 16 | 全离线运行（断外网仅局域网） | 待现场验证 | 除 AI 外无公网请求的设计约束；需断网现场验证 |
 | 17 | 手机本地导出（飞行模式导出 zip、可打开 xlsx、照片路径） | 待现场验证 | 导出逻辑（筛选、上限 500 条/2000 张、zip 结构）已核对；待真机导出并解压验证 |
 | 18 | 分享卡片（1080×1920、最多 5 张、系统分享面板） | 待现场验证 | 生成与分享实现已核对；待真机验证微信/企业微信分享 |
@@ -116,7 +124,7 @@
 
 ## 6. 结论
 
-- 服务端单元测试 49/49、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（6/6）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
+- 服务端单元测试 65/65、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（6/6）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
 - 与自动化覆盖直接相关的验收用例（5、8）通过；核心逻辑（4、6、7、9、10、13、15）有部分验证；依赖真机/现场/外网的用例（1、2、3、11、12、14、16、17、18）列入现场试点清单，按 [DEPLOYMENT.md](DEPLOYMENT.md) 与开发文档 §14.3 执行后补充本报告。
 
 ---
@@ -124,7 +132,7 @@
 ## 7. 复现命令
 
 ```powershell
-# 全量本地验证（web 构建 + 49 项服务端单测 + flutter analyze/test）
+# 全量本地验证（web 构建 + 65 项服务端单测 + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 仅服务端单测 / 仅编译

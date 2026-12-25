@@ -83,7 +83,7 @@ public class AiService
             id = r.Id,
             display_name = r.DisplayName,
             base_url = r.BaseUrl,
-            api_key_masked = MaskKey(r.ApiKeyEnc),
+            api_key_masked = string.IsNullOrEmpty(r.ApiKeyEnc) ? "" : "********",
             has_api_key = !string.IsNullOrEmpty(r.ApiKeyEnc),
             model = r.Model,
             timeout_seconds = r.TimeoutSeconds,
@@ -92,20 +92,6 @@ public class AiService
             created_at = r.CreatedAt,
             updated_at = r.UpdatedAt
         }).ToList();
-    }
-
-    private string MaskKey(string enc)
-    {
-        try
-        {
-            var plain = _protector.Unprotect(enc);
-            if (plain.Length <= 4) return "****";
-            return "****" + plain[^4..];
-        }
-        catch
-        {
-            return "****";
-        }
     }
 
     public object SaveProvider(AiProviderInput input, string actorId)
@@ -299,8 +285,7 @@ public class AiService
         filter.Page = 1;
         filter.PageSize = 500;
         filter.IncludeDeleted = false;
-        var result = _records.Query(filter);
-        return (List<RecordRow>)result.GetType().GetProperty("items")!.GetValue(result)!;
+        return _records.Query(filter).Items;
     }
 
     private object? ValidateAiResult(JsonElement json, List<string> allowedIds, out string? error)

@@ -26,7 +26,7 @@
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 发布新版本（改 3 处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.13 -Push
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.14 -Push
 
 # 只发布本地 Windows 单 exe（publish\ProblemLedger.exe）
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
@@ -43,7 +43,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 
 ## 发布要点（详见 docs/BUILD_AND_RELEASE.md）
 
-1. 版本号必须三处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
+1. 版本号必须四处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）、`web/package.json`（`version`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
 2. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
 3. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
 4. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。
@@ -56,7 +56,8 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 - **主数据**：线体 / 工位（历史兼容）/ 班次 / 班次规则 / 问题归属；`config_version` 递增后手机端 presence/上传时自动重新 `bootstrap`。`/api/v1/bootstrap` 与 `/api/v1/*` JSON 统一 **snake_case**（`ApiEndpoints.JsonOpts` 为 SnakeCaseLower+大小写不敏感读取），mobile 侧有 `normalizeMasterData` 兜底。
 - **时间与班次**：`occurred_start` 由服务端按 `shift_rule_sets`（按生效日期匹配、覆盖 24h、不重叠）计算 `business_date`/`shift`；跨零点后半段归前一天。
 - **同步模型**：照片先 `PUT /api/v1/photos/{sha256}`（内容寻址幂等），再 `POST /api/v1/records`（`expected_version` 乐观锁 + `Idempotency-Key`；冲突返回 409 `VERSION_CONFLICT`）。手机端联网动作全部由用户点击触发，无后台自动同步。
-- **安全**：管理员单密码（PBKDF2 120k）+ HttpOnly/SameSite=Strict Cookie + `X-CSRF-Token`；手机端自签证书指纹固定；AI Key 用 DPAPI 加密只写不读；所有删除为软删除并写审计。**不要把管理员密码、令牌、keystore 等敏感信息写入仓库或文档。**
+- **安全**：管理员单密码（PBKDF2 120k）+ HttpOnly/SameSite=Strict Cookie + `X-CSRF-Token`；`/api/admin/*` 仅允许回环来源（`NetworkUtil.IsLoopback`，局域网访问返回 403）；手机端自签证书指纹固定（探针响应指纹须与握手证书一致，配对请求即固定指纹）；AI Key 用 DPAPI 加密只写不读（接口只返回固定掩码）；所有删除为软删除并写审计。**不要把管理员密码、令牌、keystore 等敏感信息写入仓库或文档。**
+- **更新记录的字段语义**：`line_id` / `ownership_id` 为 `null`（请求未提供）时保留原值，`""` 为显式清空；`analysis` / `resolution` 为 `null` 时保留原值。手机端与 PC 端表单都会显式发送全部字段，仅做部分更新的调用方据此避免误清空。
 - **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>` / `--reset-password [新密码]`（本机离线重置管理员密码：退出码 0 成功 / 5 服务仍在运行 / 6 新密码不足 8 位）；单实例互斥（重复启动只打开工作台）。
 - **前端/手机显示**：线体/工位/问题归属在列表与卡片中使用名称（来自主数据缓存），不要直接显示 ID；时间选择器需要 `flutter_localizations` 的 zh_CN delegates（`MaterialApp` 已配置）。
 

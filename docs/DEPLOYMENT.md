@@ -3,7 +3,7 @@
 面向现场部署与运维人员：首次安装、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移与故障排查。
 构建、打包、发版流程见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)；日常操作见 [USER_GUIDE.md](USER_GUIDE.md)。
 
-当前版本：`v1.0.13`（本手册随版本发布同步更新）。
+当前版本：`v1.0.14`（本手册随版本发布同步更新）。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```powershell
 Get-FileHash .\ProblemLedger-win-x64.exe -Algorithm SHA256
-Get-FileHash .\ProblemLedger-android-v1.0.13.apk -Algorithm SHA256
+Get-FileHash .\ProblemLedger-android-v1.0.14.apk -Algorithm SHA256
 # 与 Release 页的 SHA256SUMS-*.txt 内容比对
 ```
 
@@ -309,9 +309,10 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
 
 ## 9. 安全加固清单
 
-- 管理端只监听 `127.0.0.1:17861`；局域网只暴露 `17860`（HTTPS 自签证书 + 手机端指纹固定）。
+- 管理端只监听 `127.0.0.1:17861`；局域网只暴露 `17860`（HTTPS 自签证书 + 手机端指纹固定）。服务端对 `/api/admin/*` 强制校验来源 IP，非回环来源（含经 `17860` 访问）一律返回 `403 FORBIDDEN`。
 - 管理员密码 ≥ 8 位，PBKDF2-SHA256 120,000 次迭代存储；登录后为 HttpOnly + SameSite=Strict 会话 Cookie，写操作校验 `X-CSRF-Token` 与 `Origin`；不提供在线找回（仅 §3.3 本机重置）。
 - 手机端设备令牌保存在系统安全存储（`flutter_secure_storage`）；丢失手机请在 PC 探针/设备列表“撤销”，该令牌立即失效（写审计）。
+- 手机端证书固定：探针响应声明的指纹必须与 TLS 握手实际证书一致才会被列为候选；配对请求与后续全部接口都固定到该指纹，指纹不一致直接拒绝连接（`CERT_CHANGED`）。配对界面显示的指纹短码应与 PC 探针面板核对。
 - AI API Key 用 Windows DPAPI（当前用户）加密，接口只写不读，界面只显示掩码；换 Windows 用户或重装系统后需要重新填写。AI 默认不配置、不启用，未配置不影响其他功能。
 - 所有删除为软删除并写审计；修改/重新归类/主数据变更/配对/撤销/备份/AI 配置均写审计，可在工作台“审计记录”查询。
 - 不要把 exe / 数据目录放在共享目录或公网映射盘；可对 `data` 目录做 NTFS 权限收紧（只允许服务账号与管理员）。

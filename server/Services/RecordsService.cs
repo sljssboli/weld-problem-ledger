@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using ProblemLedger.Server.Domain;
@@ -45,6 +46,32 @@ public class RecordSummaryDto
     public List<PhotoDto> Photos { get; set; } = new();
 }
 
+public class RecordQueryResult
+{
+    [JsonPropertyName("total")] public int Total { get; set; }
+    [JsonPropertyName("page")] public int Page { get; set; }
+    [JsonPropertyName("page_size")] public int PageSize { get; set; }
+    [JsonPropertyName("items")] public List<RecordRow> Items { get; set; } = new();
+}
+
+public class RecordSaveResult
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("version")] public int Version { get; set; }
+    [JsonPropertyName("business_date")] public string? BusinessDate { get; set; }
+    [JsonPropertyName("shift")] public ShiftRef Shift { get; set; } = new();
+    [JsonPropertyName("shift_rule_set_id")] public string? ShiftRuleSetId { get; set; }
+    [JsonPropertyName("status")] public string Status { get; set; } = "";
+    [JsonPropertyName("photos")] public List<string> Photos { get; set; } = new();
+    [JsonPropertyName("server_time")] public string ServerTime { get; set; } = "";
+}
+
+public class ShiftRef
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+}
+
 public class RecordsService
 {
     private readonly Db _db;
@@ -60,33 +87,36 @@ public class RecordsService
 
     // ---------- 保存（设备/管理员共用核心） ----------
 
-    public object SaveFromDevice(DeviceRow device, RecordInput input, string? idempotencyKey, string? ip, string? requestHash)
+    public RecordSaveResult SaveFromDevice(DeviceRow device, RecordInput input, string? idempotencyKey, string? ip, string? requestHash)
     {
-        using var conn = _db.Open();
-        if (!string.IsNullOrWhiteSpace(idempotencyKey))
+        // 幂等记录与保存放在同一事务：要么都成功，要么都回滚，避免重试产生重复版本
+        var result = _db.WithTransaction((conn, tx) =>
         {
-            var cached = conn.QueryFirstOrDefault<(int ResponseCode, string ResponseJson, string RequestHash)>(
-                "SELECT response_code,response_json,request_hash FROM sync_request_log WHERE idempotency_key=@k", new { k = idempotencyKey });
-            if (cached.ResponseJson != null)
+            if (!string.IsNullOrWhiteSpace(idempotencyKey))
             {
-                if (!string.IsNullOrEmpty(requestHash) && cached.RequestHash != requestHash)
-                    throw ApiException.Conflict(ErrorCodes.ValidationError, "幂等键已用于不同的请求内容。");
-                using var doc = JsonDocument.Parse(cached.ResponseJson);
-                return doc.RootElement.Clone();
+                var cached = conn.QueryFirstOrDefault<(int ResponseCode, string ResponseJson, string RequestHash)>(
+                    "SELECT response_code,response_json,request_hash FROM sync_request_log WHERE idempotency_key=@k", new { k = idempotencyKey }, tx);
+                if (cached.ResponseJson != null)
+                {
+                    if (!string.IsNullOrEmpty(requestHash) && cached.RequestHash != requestHash)
+                        throw ApiException.Conflict(ErrorCodes.ValidationError, "幂等键已用于不同的请求内容。");
+                    return JsonSerializer.Deserialize<RecordSaveResult>(cached.ResponseJson)
+                        ?? throw new ApiException(500, ErrorCodes.InternalError, "幂等响应缓存损坏。");
+                }
             }
-        }
 
-        var result = _db.WithTransaction((c, tx) => SaveCore(c, tx, input, device, "device", device.Id, "mobile", allowConflictResolve: input.ConflictResolved == true));
+            var saved = SaveCore(conn, tx, input, device, "device", device.Id, "mobile", allowConflictResolve: input.ConflictResolved == true);
+            if (!string.IsNullOrWhiteSpace(idempotencyKey))
+            {
+                conn.Execute(@"INSERT OR REPLACE INTO sync_request_log(idempotency_key,request_hash,response_code,response_json,created_at)
+                               VALUES(@k,@h,200,@j,@t)",
+                    new { k = idempotencyKey, h = requestHash ?? "", j = JsonSerializer.Serialize(saved), t = TimeUtil.NowUtcIso() }, tx);
+            }
+            return saved;
+        });
 
-        if (!string.IsNullOrWhiteSpace(idempotencyKey))
-        {
-            var json = JsonSerializer.Serialize(result);
-            conn.Execute(@"INSERT OR REPLACE INTO sync_request_log(idempotency_key,request_hash,response_code,response_json,created_at)
-                           VALUES(@k,@h,200,@j,@t)",
-                new { k = idempotencyKey, h = requestHash ?? "", j = json, t = TimeUtil.NowUtcIso() });
-        }
-
-        conn.Execute("UPDATE devices SET last_seen_at=@now, last_ip=@ip, upload_count=upload_count+1 WHERE id=@id",
+        using var conn2 = _db.Open();
+        conn2.Execute("UPDATE devices SET last_seen_at=@now, last_ip=@ip, upload_count=upload_count+1 WHERE id=@id",
             new { now = TimeUtil.NowUtcIso(), ip, id = device.Id });
         return result;
     }
@@ -107,8 +137,7 @@ public class RecordsService
         {
             var saved = SaveCore(c, tx, input, null, "admin", actorId, input.Source ?? "pc_manual", allowConflictResolve: true, applyAiAssisted: applyAiAssisted, aiRunId: aiRunId,
                 adminReason: input.AdminReason);
-            var savedId = (string)saved.GetType().GetProperty("id")!.GetValue(saved)!;
-            return LoadRow(c, tx, savedId, includeDeleted: true)!;
+            return LoadRow(c, tx, saved.Id, includeDeleted: true)!;
         });
 
         AuditService.Write(conn, null, "admin", actorId, applyAiAssisted ? "ai.apply" : (exists ? "record.update" : "record.create"),
@@ -117,9 +146,7 @@ public class RecordsService
     }
 
     // 冲突处理：手机端“保留手机版本”会带 conflict_resolved=true，以服务端当前版本为基准覆盖；默认不允许静默覆盖
-    private const bool AllowSilentConflictResolve = false;
-
-    private object SaveCore(SqliteConnection conn, SqliteTransaction tx, RecordInput input, DeviceRow? device, string actorType, string? actorId, string source,
+    private RecordSaveResult SaveCore(SqliteConnection conn, SqliteTransaction tx, RecordInput input, DeviceRow? device, string actorType, string? actorId, string source,
         bool allowConflictResolve, bool applyAiAssisted = false, string? aiRunId = null, string? adminReason = null)
     {
         var canResolveConflict = input.ConflictResolved == true;
@@ -157,14 +184,23 @@ public class RecordsService
         }
 
         // 线体为可选主数据（填写时校验有效性）；工位为必填自由文本，兼容旧客户端仍传工位主数据 ID 的情况
+        // 线体/问题归属：null = 请求未提供（更新时保留原值与快照）；"" = 显式清空
         Line? line = null;
         Station? station = null;
         var stationText = (input.StationId ?? "").Trim();
         var fieldErrors = new Dictionary<string, string>();
-        if (!string.IsNullOrWhiteSpace(input.LineId))
+        var effectiveLineId = existing?.LineId ?? "";
+        var effectiveLineName = existing?.LineNameSnapshot ?? "";
+        if (input.LineId != null)
         {
-            line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
-            if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
+            effectiveLineId = input.LineId;
+            effectiveLineName = "";
+            if (!string.IsNullOrWhiteSpace(input.LineId))
+            {
+                line = conn.QueryFirstOrDefault<Line>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM lines WHERE id=@id AND active=1", new { id = input.LineId }, tx);
+                if (line == null) fieldErrors["line_id"] = "线体不存在或已停用。";
+                else effectiveLineName = line.Name;
+            }
         }
         if (stationText.Length > 0)
         {
@@ -174,13 +210,22 @@ public class RecordsService
         var savedStationId = station != null ? station.Id : stationText;
         var savedStationName = station != null ? station.Name : stationText;
         OwnershipOption? ownership = null;
-        if (!string.IsNullOrWhiteSpace(input.OwnershipId))
+        var effectiveOwnershipId = existing?.OwnershipId ?? "";
+        if (input.OwnershipId != null)
         {
-            ownership = conn.QueryFirstOrDefault<OwnershipOption>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM ownership_options WHERE id=@id AND active=1", new { id = input.OwnershipId }, tx);
-            if (ownership == null) fieldErrors["ownership_id"] = "问题归属不存在或已停用。";
+            effectiveOwnershipId = input.OwnershipId;
+            if (!string.IsNullOrWhiteSpace(input.OwnershipId))
+            {
+                ownership = conn.QueryFirstOrDefault<OwnershipOption>("SELECT id,code,name,sort_order AS SortOrder,active,created_at AS CreatedAt,updated_at AS UpdatedAt FROM ownership_options WHERE id=@id AND active=1", new { id = input.OwnershipId }, tx);
+                if (ownership == null) fieldErrors["ownership_id"] = "问题归属不存在或已停用。";
+                else effectiveOwnershipId = ownership.Id;
+            }
         }
         if (fieldErrors.Count > 0)
             throw ApiException.BadRequest(fieldErrors.First().Value, fieldErrors.ToDictionary(k => k.Key, v => (object?)v.Value));
+
+        var effectiveAnalysis = input.Analysis ?? existing?.Analysis ?? "";
+        var effectiveResolution = input.Resolution ?? existing?.Resolution ?? "";
 
         // 照片合并（只追加）：现有服务端照片保留；客户端新照片追加
         var finalPhotos = new List<PhotoRefInput>();
@@ -262,10 +307,10 @@ public class RecordsService
                               0,NULL,@CreatedAtClient,@now,@now,@aiAssisted)",
                 new
                 {
-                    input.Id, businessDate, shiftId, ruleSetId, input.LineId, StationId = savedStationId,
-                    LineName = line?.Name ?? "", StationName = savedStationName,
-                    OwnershipId = ownership?.Id ?? input.OwnershipId ?? "",
-                    Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
+                    input.Id, businessDate, shiftId, ruleSetId, LineId = effectiveLineId, StationId = savedStationId,
+                    LineName = effectiveLineName, StationName = savedStationName,
+                    OwnershipId = effectiveOwnershipId,
+                    Problem = input.Problem, Analysis = effectiveAnalysis, Resolution = effectiveResolution,
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
                     input.Status, input.OperatorLabel, DeviceId = device?.Id, Source = source,
                     CreatedAtClient = input.CreatedAtClient, now = nowIso, aiAssisted = applyAiAssisted ? 1 : 0
@@ -285,10 +330,10 @@ public class RecordsService
                            WHERE id=@Id",
                 new
                 {
-                    input.Id, businessDate, shiftId, ruleSetId, input.LineId, StationId = savedStationId,
-                    LineName = line?.Name ?? "", StationName = savedStationName,
-                    OwnershipId = ownership?.Id ?? input.OwnershipId ?? "",
-                    Problem = input.Problem, Analysis = input.Analysis ?? "", Resolution = input.Resolution ?? "",
+                    input.Id, businessDate, shiftId, ruleSetId, LineId = effectiveLineId, StationId = savedStationId,
+                    LineName = effectiveLineName, StationName = savedStationName,
+                    OwnershipId = effectiveOwnershipId,
+                    Problem = input.Problem, Analysis = effectiveAnalysis, Resolution = effectiveResolution,
                     OccurredStart = TimeUtil.ToUtcIso(occurredStartUtc), OccurredEnd = ParseUtcOrNull(input.OccurredEnd),
                     input.Status, OperatorLabel = input.OperatorLabel ?? existing.OperatorLabel,
                     Source = updatedSource, newVersion, classificationOverridden = classificationOverridden ? 1 : 0, overrideReason,
@@ -348,22 +393,22 @@ public class RecordsService
         }
 
         var shiftName = conn.ExecuteScalar<string?>("SELECT name FROM shifts WHERE id=@id", new { id = shiftId }, tx);
-        return new
+        return new RecordSaveResult
         {
-            id = input.Id,
-            version = newVersion,
-            business_date = businessDate,
-            shift = new { id = shiftId ?? "", name = shiftName ?? "" },
-            shift_rule_set_id = ruleSetId,
-            status = input.Status,
-            photos = afterPhotos.Select(p => p.Id).ToList(),
-            server_time = TimeUtil.ServerLocalIso(now)
+            Id = input.Id,
+            Version = newVersion,
+            BusinessDate = businessDate,
+            Shift = new ShiftRef { Id = shiftId ?? "", Name = shiftName ?? "" },
+            ShiftRuleSetId = ruleSetId,
+            Status = input.Status,
+            Photos = afterPhotos.Select(p => p.Id).ToList(),
+            ServerTime = TimeUtil.ServerLocalIso(now)
         };
     }
 
     // ---------- 查询 ----------
 
-    public object Query(RecordFilter f)
+    public RecordQueryResult Query(RecordFilter f)
     {
         using var conn = _db.Open();
         var where = new List<string>();
@@ -424,11 +469,36 @@ public class RecordsService
                   LEFT JOIN devices d ON d.id = r.device_id
                   {clause} ORDER BY {sortCol} {dir}, r.id LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
                 args).AsList();
+        var photosByRecord = LoadPhotosForRecords(conn, rows.Select(r => r.Id).ToList());
         foreach (var row in rows)
         {
-            row.Photos = LoadPhotos(conn, null, row.Id, activeOnly: true);
+            row.Photos = photosByRecord.TryGetValue(row.Id, out var list) ? list : new List<PhotoDto>();
         }
-        return new { total, page, page_size = pageSize, items = rows };
+        return new RecordQueryResult { Total = total, Page = page, PageSize = pageSize, Items = rows };
+    }
+
+    /// <summary>一次查询批量取回多条记录的未删除照片，避免按行 N+1 查询。</summary>
+    private static Dictionary<string, List<PhotoDto>> LoadPhotosForRecords(SqliteConnection conn, List<string> recordIds)
+    {
+        var result = new Dictionary<string, List<PhotoDto>>();
+        const int chunkSize = 400; // 低于 SQLite 默认参数上限
+        for (var i = 0; i < recordIds.Count; i += chunkSize)
+        {
+            var chunk = recordIds.Skip(i).Take(chunkSize).ToList();
+            var photos = conn.Query<PhotoDto>(@"SELECT id,record_id AS RecordId,sha256,size_bytes AS SizeBytes,width,height,captured_at AS CapturedAt,source,
+                            uploaded_at AS UploadedAt,sort_order AS SortOrder,deleted_at AS DeletedAt,deleted_by AS DeletedBy,delete_reason AS DeleteReason
+                     FROM record_photos WHERE record_id IN @ids AND deleted_at IS NULL ORDER BY record_id, sort_order, id", new { ids = chunk });
+            foreach (var p in photos)
+            {
+                if (!result.TryGetValue(p.RecordId, out var list))
+                {
+                    list = new List<PhotoDto>();
+                    result[p.RecordId] = list;
+                }
+                list.Add(p);
+            }
+        }
+        return result;
     }
 
     public RecordRow? GetById(string id, bool includeDeleted = true, bool withPhotos = true)
@@ -439,7 +509,7 @@ public class RecordsService
         return row;
     }
 
-    public object GetForDevice(DeviceRow device, string id)
+    public RecordSummaryDto GetForDevice(DeviceRow device, string id)
     {
         using var conn = _db.Open();
         var row = LoadRow(conn, null, id, includeDeleted: false);
@@ -448,7 +518,7 @@ public class RecordsService
         return BuildSummary(conn, null, row);
     }
 
-    private object BuildSummary(SqliteConnection conn, SqliteTransaction? tx, RecordRow row)
+    private RecordSummaryDto BuildSummary(SqliteConnection conn, SqliteTransaction? tx, RecordRow row)
     {
         var photos = LoadPhotos(conn, tx, row.Id, activeOnly: true);
         return new RecordSummaryDto

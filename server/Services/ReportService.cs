@@ -18,8 +18,7 @@ public class ReportService
 
     public (byte[] Content, string FileName) GenerateExcel(RecordFilter filter, string generatedBy, string reportType, string? aiSummary = null)
     {
-        var result = _records.Query(filter);
-        var items = (List<RecordRow>)result.GetType().GetProperty("items")!.GetValue(result)!;
+        var items = _records.Query(filter).Items;
         var allRuleMatches = items;
 
         using var wb = new XLWorkbook();

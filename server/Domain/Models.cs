@@ -93,9 +93,11 @@ public class RecordInput
 {
     public string Id { get; set; } = "";
     public int ExpectedVersion { get; set; }
-    public string LineId { get; set; } = "";
+    /// <summary>null = 请求未提供（更新时保留原值）；"" = 显式清空。</summary>
+    public string? LineId { get; set; }
     public string StationId { get; set; } = "";
-    public string OwnershipId { get; set; } = "";
+    /// <summary>null = 请求未提供（更新时保留原值）；"" = 显式清空。</summary>
+    public string? OwnershipId { get; set; }
     public string Problem { get; set; } = "";
     public string? Analysis { get; set; }
     public string? Resolution { get; set; }

@@ -52,26 +52,6 @@ public class Db
         }
     }
 
-    public Task<T> WithTransactionAsync<T>(Func<SqliteConnection, SqliteTransaction, Task<T>> action)
-    {
-        return Task.Run(async () =>
-        {
-            using var conn = Open();
-            using var tx = conn.BeginTransaction();
-            try
-            {
-                var result = await action(conn, tx).ConfigureAwait(false);
-                tx.Commit();
-                return result;
-            }
-            catch
-            {
-                try { tx.Rollback(); } catch { /* ignore */ }
-                throw;
-            }
-        });
-    }
-
     public void Migrate()
     {
         using var conn = Open();
