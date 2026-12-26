@@ -108,11 +108,16 @@ public class SettingsService
         var ownershipCount = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM ownership_options", transaction: tx);
         if (ownershipCount == 0)
         {
+            // 预设值取自《故障记录汇报表》模板的“故障分类”列
             var options = new (string Id, string Code, string Name, int Sort)[]
             {
-                ("own-tooling", "TOOLING", "工装夹具", 1),
-                ("own-material", "MATERIAL", "来料", 2),
-                ("own-other", "OTHER", "其他", 3),
+                ("own-mechanical", "MECHANICAL", "机械故障", 1),
+                ("own-electrical", "ELECTRICAL", "电气故障", 2),
+                ("own-robot", "ROBOT", "机器人故障", 3),
+                ("own-part", "PART", "板件原因", 4),
+                ("own-human", "HUMAN", "人为故障", 5),
+                ("own-rest", "REST", "吃饭+休息", 6),
+                ("own-other", "OTHER", "其他", 7),
             };
             foreach (var o in options)
             {

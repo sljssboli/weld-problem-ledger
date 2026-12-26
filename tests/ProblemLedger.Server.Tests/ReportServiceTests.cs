@@ -63,9 +63,9 @@ public class ReportServiceTests : IDisposable
     [Fact]
     public void GenerateFaultExcel_SplitsSheetsByDayAndShift_AndMapsFields()
     {
-        Add("白班气缸信号闪断", "line-cabin", "机舱-01", "own-tooling", "2026-12-24T10:00:00+08:00", "2026-12-24T10:15:00+08:00");
+        Add("白班气缸信号闪断", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:15:00+08:00");
         Add("夜班焊枪故障", "line-cabin", "机舱-02", "own-other", "2026-12-24T21:00:00+08:00", null, "open");
-        Add("次日来料不良", "line-cabin", "机舱-01", "own-material", "2026-12-25T09:00:00+08:00", "2026-12-25T09:05:00+08:00");
+        Add("次日来料不良", "line-cabin", "机舱-01", "own-part", "2026-12-25T09:00:00+08:00", "2026-12-25T09:05:00+08:00");
 
         var (content, fileName, contentType) = _reports.GenerateFaultExcel(
             new RecordFilter { LineId = "line-cabin", PageSize = 100000 }, "admin", splitByLine: false);
@@ -86,18 +86,17 @@ public class ReportServiceTests : IDisposable
         Assert.Equal(1, day.Cell(3, 6).GetValue<int>());
         Assert.Equal(15, day.Cell(3, 7).GetValue<int>());
         Assert.Equal("已完成", day.Cell(3, 8).GetString());
-        Assert.Equal("工装夹具", day.Cell(3, 9).GetString());
+        Assert.Equal("机械故障", day.Cell(3, 9).GetString());
 
-        // 分类统计与开动率公式：其他 不计入故障累计时间
-        Assert.Equal("工装夹具", day.Cell(22, 2).GetString());
-        Assert.Equal("来料", day.Cell(23, 2).GetString());
-        Assert.Equal("其他", day.Cell(24, 2).GetString());
+        // 分类统计：预设 7 项故障分类（模板同款），开动率排除“吃饭+休息”“其他”
+        Assert.Equal(new[] { "机械故障", "电气故障", "机器人故障", "板件原因", "人为故障", "吃饭+休息", "其他" },
+            Enumerable.Range(22, 7).Select(r => day.Cell(r, 2).GetString()).ToArray());
         Assert.Equal("SUMIF(I3:I18,B22,G3:G18)", day.Cell(22, 3).FormulaA1);
-        Assert.Equal("IFERROR(C22/SUM($C$22:$C$24),\"\")", day.Cell(22, 4).FormulaA1);
-        Assert.Contains("SUM(C22,C23)", day.Cell(26, 3).FormulaA1);
-        Assert.Contains("D19*60", day.Cell(26, 3).FormulaA1);
-        Assert.Equal("说明：", day.Cell(31, 1).GetString().Split('\n')[0]);
-        Assert.Contains(day.MergedRanges, x => x.RangeAddress.ToString() == "A31:J34");
+        Assert.Equal("IFERROR(C22/SUM($C$22:$C$28),\"\")", day.Cell(22, 4).FormulaA1);
+        Assert.Contains("SUM(C22,C23,C24,C25,C26)", day.Cell(30, 3).FormulaA1);
+        Assert.Contains("D19*60", day.Cell(30, 3).FormulaA1);
+        Assert.Equal("说明：", day.Cell(35, 1).GetString().Split('\n')[0]);
+        Assert.Contains(day.MergedRanges, x => x.RangeAddress.ToString() == "A35:J38");
         Assert.NotEmpty(day.DataValidations);
         Assert.Single(day.Pictures);
 
@@ -111,8 +110,8 @@ public class ReportServiceTests : IDisposable
     [Fact]
     public void GenerateFaultExcel_SplitByLine_ReturnsZipWithOneWorkbookPerLine()
     {
-        Add("机舱线故障", "line-cabin", "机舱-01", "own-tooling", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
-        Add("主线故障", "line-main", "主线-03", "own-material", "2026-12-24T11:00:00+08:00", "2026-12-24T11:20:00+08:00");
+        Add("机舱线故障", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
+        Add("主线故障", "line-main", "主线-03", "own-part", "2026-12-24T11:00:00+08:00", "2026-12-24T11:20:00+08:00");
 
         var (content, fileName, contentType) = _reports.GenerateFaultExcel(new RecordFilter(), "admin", splitByLine: true);
 
@@ -144,7 +143,7 @@ public class ReportServiceTests : IDisposable
     [Fact]
     public void GenerateFaultExcel_SplitByLineWithSingleLine_ReturnsXlsxDirectly()
     {
-        Add("机舱线故障", "line-cabin", "机舱-01", "own-tooling", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
+        Add("机舱线故障", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
 
         var (content, fileName, contentType) = _reports.GenerateFaultExcel(
             new RecordFilter { LineId = "line-cabin" }, "admin", splitByLine: true);
@@ -159,8 +158,8 @@ public class ReportServiceTests : IDisposable
     [Fact]
     public void GenerateFaultExcel_WithoutSplitByLine_CombinesAllLinesInDaySheet()
     {
-        Add("机舱线故障", "line-cabin", "机舱-01", "own-tooling", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
-        Add("主线故障", "line-main", "主线-03", "own-material", "2026-12-24T11:00:00+08:00", "2026-12-24T11:20:00+08:00");
+        Add("机舱线故障", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
+        Add("主线故障", "line-main", "主线-03", "own-part", "2026-12-24T11:00:00+08:00", "2026-12-24T11:20:00+08:00");
 
         var (content, fileName, contentType) = _reports.GenerateFaultExcel(new RecordFilter(), "admin", splitByLine: false);
 
@@ -178,7 +177,7 @@ public class ReportServiceTests : IDisposable
     {
         for (var i = 0; i < 20; i++)
         {
-            Add($"故障{i}", "line-cabin", "机舱-01", "own-tooling",
+            Add($"故障{i}", "line-cabin", "机舱-01", "own-mechanical",
                 $"2026-12-24T10:{i:00}:00+08:00", $"2026-12-24T10:{i:00}:00+08:00");
         }
 
@@ -186,13 +185,13 @@ public class ReportServiceTests : IDisposable
 
         using var wb = Load(content);
         var ws = wb.Worksheet("2026.12.24白班");
-        // 数据行 3..22（20 行），合计行 23，分类统计 26..28，开动率 30
+        // 数据行 3..22（20 行），合计行 23，分类统计 26..32，开动率 34
         Assert.Equal("故障19", ws.Cell(22, 3).GetString());
         Assert.Equal("当日总生产时间（小时）", ws.Cell(23, 2).GetString());
         Assert.Equal("故障分类", ws.Cell(25, 2).GetString());
-        Assert.Equal("工装夹具", ws.Cell(26, 2).GetString());
+        Assert.Equal("机械故障", ws.Cell(26, 2).GetString());
         Assert.Equal("SUMIF(I3:I22,B26,G3:G22)", ws.Cell(26, 3).FormulaA1);
-        Assert.Contains("D23*60", ws.Cell(30, 3).FormulaA1);
+        Assert.Contains("D23*60", ws.Cell(34, 3).FormulaA1);
     }
 
     [Fact]

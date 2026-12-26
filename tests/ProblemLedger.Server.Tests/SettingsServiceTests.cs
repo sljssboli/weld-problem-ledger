@@ -38,10 +38,13 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(4, conn.ExecuteScalar<int>("SELECT COUNT(*) FROM lines"));
         Assert.Equal("下部线", conn.ExecuteScalar<string>("SELECT name FROM lines WHERE id='line-underbody'"));
         Assert.Equal(2, conn.ExecuteScalar<int>("SELECT COUNT(*) FROM shifts"));
-        Assert.Equal(3, conn.ExecuteScalar<int>("SELECT COUNT(*) FROM ownership_options"));
+        Assert.Equal(7, conn.ExecuteScalar<int>("SELECT COUNT(*) FROM ownership_options"));
         Assert.Equal(
-            new[] { "TOOLING", "MATERIAL", "OTHER" },
+            new[] { "MECHANICAL", "ELECTRICAL", "ROBOT", "PART", "HUMAN", "REST", "OTHER" },
             conn.Query<string>("SELECT code FROM ownership_options ORDER BY sort_order").ToArray());
+        Assert.Equal(
+            new[] { "机械故障", "电气故障", "机器人故障", "板件原因", "人为故障", "吃饭+休息", "其他" },
+            conn.Query<string>("SELECT name FROM ownership_options ORDER BY sort_order").ToArray());
         Assert.Equal(1, conn.ExecuteScalar<int>("SELECT COUNT(*) FROM shift_rule_sets"));
     }
 

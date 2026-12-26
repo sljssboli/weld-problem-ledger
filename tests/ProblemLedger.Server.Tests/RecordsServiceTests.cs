@@ -38,7 +38,7 @@ public class RecordsServiceTests : IDisposable
         ExpectedVersion = 0,
         LineId = "line-main",
         StationId = "主线-03",
-        OwnershipId = "own-tooling",
+        OwnershipId = "own-mechanical",
         Problem = "夹具定位销异常",
         Analysis = "初析：定位销磨损",
         Resolution = "已更换定位销",
@@ -79,7 +79,7 @@ public class RecordsServiceTests : IDisposable
         var row = _records.SaveFromAdmin(NewInput(id), "admin");
         Assert.Equal("line-main", row.LineId);
         Assert.Equal("主线", row.LineNameSnapshot);
-        Assert.Equal("own-tooling", row.OwnershipId);
+        Assert.Equal("own-mechanical", row.OwnershipId);
         Assert.Equal(1, row.Version);
     }
 
@@ -104,7 +104,7 @@ public class RecordsServiceTests : IDisposable
         Assert.Equal("更新后的描述", row.Problem);
         Assert.Equal("line-main", row.LineId);
         Assert.Equal("主线", row.LineNameSnapshot);
-        Assert.Equal("own-tooling", row.OwnershipId);
+        Assert.Equal("own-mechanical", row.OwnershipId);
         Assert.Equal("初析：定位销磨损", row.Analysis);
         Assert.Equal("已更换定位销", row.Resolution);
     }
@@ -142,7 +142,7 @@ public class RecordsServiceTests : IDisposable
     {
         var id = Guid.NewGuid().ToString();
         _records.SaveFromAdmin(NewInput(id), "admin");
-        Exec("DELETE FROM ownership_options WHERE id='own-tooling'");
+        Exec("DELETE FROM ownership_options WHERE id='own-mechanical'");
 
         var update = NewInput(id);
         update.ExpectedVersion = 1;
@@ -151,7 +151,7 @@ public class RecordsServiceTests : IDisposable
         var row = _records.SaveFromAdmin(update, "admin");
 
         Assert.Equal("closed", row.Status);
-        Assert.Equal("own-tooling", row.OwnershipId);
+        Assert.Equal("own-mechanical", row.OwnershipId);
         Assert.Equal(2, row.Version);
     }
 
@@ -177,17 +177,17 @@ public class RecordsServiceTests : IDisposable
     {
         var id = Guid.NewGuid().ToString();
         var input = NewInput(id);
-        input.OwnershipId = "own-material";
+        input.OwnershipId = "own-part";
         _records.SaveFromAdmin(input, "admin");
-        Exec("DELETE FROM ownership_options WHERE id='own-tooling'");
+        Exec("DELETE FROM ownership_options WHERE id='own-mechanical'");
 
         var update = NewInput(id);
         update.ExpectedVersion = 1;
-        update.OwnershipId = "own-tooling";
+        update.OwnershipId = "own-mechanical";
         var ex = Assert.Throws<ApiException>(() => _records.SaveFromAdmin(update, "admin"));
         Assert.Equal(400, ex.StatusCode);
         Assert.Equal(ErrorCodes.ValidationError, ex.Code);
-        Assert.Equal("own-material", _records.GetById(id)!.OwnershipId);
+        Assert.Equal("own-part", _records.GetById(id)!.OwnershipId);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 ﻿name: problem_ledger_app
 description: "焊装现场问题台账（Android 离线版）"
 publish_to: 'none'
-version: 2.0.1+20
+version: 2.0.2+21
 environment:
   sdk: ^3.14.4
 

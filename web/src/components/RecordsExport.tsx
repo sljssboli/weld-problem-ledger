@@ -28,6 +28,23 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
     line_id: lineId || undefined, status: status || undefined, page: 1, page_size: 100000, sort_by: 'occurred_start', sort_dir: 'asc'
   }), [dateFrom, dateTo, shiftId, lineId, status]);
 
+  const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '_');
+  const dateFromLabel = dateFrom || '不限';
+  const dateToLabel = dateTo || '不限';
+  const shiftLabel = shiftId ? (master?.shifts.find((s) => s.id === shiftId)?.name ?? shiftId) : '全部班次';
+  const lineLabel = lineId ? (master?.lines.find((l) => l.id === lineId)?.name ?? lineId) : '全部线体';
+  const zipByLine = isFault && splitByLine && !lineId;
+  const fileNamePreview = !isFault
+    ? `焊装问题台账_${dateFromLabel}_${dateToLabel}_${shiftLabel}_${lineLabel}.xlsx`
+    : zipByLine
+      ? `故障记录汇报表_按线体_${dateFromLabel}_${dateToLabel}.zip`
+      : `故障记录汇报表_${safeName(lineLabel)}_${dateFromLabel}_${dateToLabel}.xlsx`;
+  const nameRule = !isFault
+    ? '焊装问题台账_{业务日期起}_{业务日期止}_{班次}_{线体}.xlsx'
+    : zipByLine
+      ? '每条线体：故障记录汇报表_{线体}_{业务日期起}_{业务日期止}.xlsx（仅一条线体有数据时直接输出该 .xlsx）；多条线体打包：故障记录汇报表_按线体_{业务日期起}_{业务日期止}.zip'
+      : '故障记录汇报表_{线体}_{业务日期起}_{业务日期止}.xlsx（按筛选线体命名；未选线体时为“全部线体”）';
+
   const runPreview = async () => {
     setBusy(true); setError(null);
     try {
@@ -133,6 +150,11 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
         <div className="field"><label>状态</label>
           <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">全部</option><option value="open">进行中</option><option value="closed">已完成</option></select>
         </div>
+      </div>
+      <div className="notice info">
+        <div><b>导出文件名预览：</b><code>{fileNamePreview}</code></div>
+        <div className="small" style={{ marginTop: 4 }}>命名规则：{nameRule}</div>
+        <div className="small" style={{ marginTop: 2 }}>占位说明：业务日期未选择时为“不限”；班次未选择时为“全部班次”；线体未选择时为“全部线体”。</div>
       </div>
       {preview && (
         <div className="notice success">当前筛选条件下共 {preview.total} 条记录{preview.total === 0 ? (isFault ? '（导出文件将只含空白模板页）' : '（导出文件将只含表头与概览）') : ''}。</div>

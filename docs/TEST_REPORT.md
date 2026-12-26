@@ -41,7 +41,7 @@
 | `RecordValidatorTests` | 19 | 必填规则（问题描述/发生开始时间/工位自由文本）、工位长度上限与恰好等于上限、图片/文本长度上限、状态非法、非 UUID 记录 ID、结束早于开始（含 open 状态）、结束等于开始合法、格式错误时间、照片数 > 4、任意时间不按“当前时间”拦截 |
 | `ShiftRulesTests` | 18 | 24 小时覆盖校验（空档/重叠/停用班次/零长度段）、默认两班制 8 个边界点（白班开始/结束±1 分、夜班开始、跨零点、00:00、07:59）、跨零点后半段归前一天、生效日期匹配（`effective_from` 取最新、`effective_to` 上界）、UTC 输入换算为服务端时区 |
 | `TimeUtilTests` | 9 | ISO 解析（Z / 显式偏移 / 非法 / 空值）、UTC→中国标准时间（UTC+8）、业务日归属与日起点 UTC、ISO 格式化精度（`+08:00` 与 `.fffZ`） |
-| `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体，其中 UNDERBODY=下部线 / 2 班次 / 3 问题归属 TOOLING、MATERIAL、OTHER / 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
+| `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体，其中 UNDERBODY=下部线 / 2 班次 / 7 问题归属 MECHANICAL、ELECTRICAL、ROBOT、PART、HUMAN、REST、OTHER（机械故障 / 电气故障 / 机器人故障 / 板件原因 / 人为故障 / 吃饭+休息 / 其他）/ 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
 | `RecordsServiceTests` | 13 | 真实 SQLite + 临时数据目录：创建时线体名称/归属快照；更新未提供 `line_id`/`ownership_id`/`analysis`/`resolution` 时保留原值；显式空串清空；幂等键重放不产生新版本；幂等键复用但请求内容不同 409；旧版本冲突 409 不覆盖；`conflict_resolved=true` 覆盖并升版本；查询结果类型化且照片批量加载；保存结果 JSON 字段名符合手机端契约（`business_date`/`shift`/`shift_rule_set_id`/`server_time`）；**归属选项被删除后原值未变更仍可改状态并保留归属**；**线体停用后原值未变更仍可改状态并保留线体名称快照**；**改选不存在/已删除的归属仍 400 且不落库**；**历史无归属记录改状态成功** |
 | `NetworkUtilTests` | 11 | 回环判断：`127.0.0.1`、`127.8.9.10`、`::1`、`::ffff:127.0.0.1` 为真；`192.168.1.20`、`::ffff:192.168.1.20` 为假；`null` 视为进程内调用；IP 规整：`::ffff:192.168.0.20` → `192.168.0.20`、普通 IPv4/`::1`/`null` 原样 |
 | `DbTests` | 2 | 每个连接启用 `synchronous=FULL` 与 `wal_autocheckpoint=100`；`Checkpoint()` 后只复制主库文件（不带 `-wal`/`-shm`）也能读到已提交数据（WAL 已合并落盘） |
