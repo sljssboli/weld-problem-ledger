@@ -60,8 +60,8 @@ export function RecordDrawer({
           </div>
           <div className="field">
             <label>工位 *</label>
-            <input type="text" value={row.stationNameSnapshot || row.stationId} disabled={deleted} placeholder="填写工位，如 机舱-01"
-              onChange={(e) => onChange({ stationId: e.target.value, stationNameSnapshot: e.target.value })} />
+            <input type="text" value={row.stationName ?? row.stationNameSnapshot ?? row.stationId} disabled={deleted} placeholder="填写工位，如 机舱-01"
+              onChange={(e) => onChange({ stationId: e.target.value, stationNameSnapshot: e.target.value, stationName: e.target.value })} />
           </div>
         </div>
 

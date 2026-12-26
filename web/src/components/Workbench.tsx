@@ -27,6 +27,11 @@ export function RibbonButton({ icon, label, onClick, disabled, primary, danger, 
 
 export type ActiveTab = 'ledger' | 'report' | 'ai';
 
+type PortCheckResult = {
+  ok: boolean; lan_port: number; local_port: number; listening: boolean; firewall_enabled: boolean; firewall_allows: boolean;
+  current_profiles: string; matched_rules: string[]; is_admin: boolean; summary: string; detail: string; tips: string[];
+};
+
 export function Workbench({ onLogout, serverName }: { onLogout: () => void; serverName: string }) {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<ActiveTab>('ledger');
@@ -35,7 +40,6 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   const [devices, setDevices] = useState<Device[]>([]);
   const [filter, setFilter] = useState<RecordFilter>({ page: 1, page_size: 500, sort_by: 'occurred_start', sort_dir: 'desc' });
   const [allRows, setAllRows] = useState<RecordRow[]>([]);
-  const [stats, setStats] = useState({ total: 0 });
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<RecordRow | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -83,6 +87,10 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   useEffect(() => {
     api.get<UpdateStatus>('/api/admin/update').then(setUpdate).catch(() => { /* 更新检查失败不影响工作台 */ });
   }, []);
+  const [portCheck, setPortCheck] = useState<PortCheckResult | null>(null);
+  const [showPortCheck, setShowPortCheck] = useState(false);
+  const [portCheckMsg, setPortCheckMsg] = useState<string | null>(null);
+  const [firewallBusy, setFirewallBusy] = useState(false);
   const [showPair, setShowPair] = useState(false);
   const [pairCode, setPairCode] = useState<{ code: string; expires_at: string } | null>(null);
   const [pairLoading, setPairLoading] = useState(false);
@@ -139,6 +147,26 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     } catch { /* 探针轮询失败不打断 */ }
   }, []);
 
+  const runPortCheck = useCallback(async () => {
+    try {
+      const r = await api.post<PortCheckResult>('/api/admin/probe/port-check', {});
+      setPortCheck(r); setPortCheckMsg(null); setShowPortCheck(true);
+      loadProbe();
+    } catch (e) { showToastError(e); }
+  }, [loadProbe, showToastError]);
+
+  const allowLanPort = useCallback(async () => {
+    setFirewallBusy(true);
+    setPortCheckMsg(null);
+    try {
+      const r = await api.post<{ ok: boolean; changed: boolean; cancelled: boolean; message: string; check: PortCheckResult }>('/api/admin/probe/firewall-allow', {});
+      setPortCheck(r.check);
+      setPortCheckMsg(r.message);
+      toast.push(r.ok ? '防火墙已放行入站端口' : r.message, r.ok ? 'success' : 'error');
+      loadProbe();
+    } catch (e) { showToastError(e); } finally { setFirewallBusy(false); }
+  }, [loadProbe, showToastError, toast]);
+
   const rows = useMemo(() => {
     const effLine = sheetLineId || filter.line_id || '';
     return allRows.map((r) => {
@@ -156,7 +184,6 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       if (query.include_deleted === false) delete query.include_deleted;
       const res = await api.get<RecordList>(`/api/admin/records${buildQuery(query)}`);
       setAllRows(res.items);
-      setStats({ total: res.total });
     } catch (e) {
       showToastError(e);
     } finally {
@@ -254,7 +281,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     id: r.id,
     expected_version: r.version,
     line_id: r.lineId,
-    station_id: (r.stationNameSnapshot || r.stationId || '').trim(),
+    station_id: (r.stationName || r.stationNameSnapshot || r.stationId || '').trim(),
     ownership_id: r.ownershipId ?? '',
     problem: r.problem,
     analysis: r.analysis,
@@ -272,7 +299,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     if (!selected) return;
     const base = allRows.find((x) => x.id === selected.id) ?? selected;
     const eff: RecordRow = { ...base, ...(dirty[selected.id] ?? {}) };
-    if (!((eff.stationNameSnapshot || eff.stationId || '').trim())) {
+    if (!((eff.stationName || eff.stationNameSnapshot || eff.stationId || '').trim())) {
       toast.push('请填写工位后再保存', 'error');
       return;
     }
@@ -371,11 +398,11 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
     },
     {
       headerName: '线体', field: 'lineNameSnapshot', width: 92, pinned: 'left', sortable: true,
-      valueGetter: (p) => p.data?.lineNameSnapshot ?? p.data?.lineId ?? ''
+      valueGetter: (p) => p.data?.lineName ?? p.data?.lineNameSnapshot ?? p.data?.lineId ?? ''
     },
     {
       headerName: '工位', field: 'stationNameSnapshot', width: 116, pinned: 'left', sortable: true,
-      valueGetter: (p) => p.data?.stationNameSnapshot ?? p.data?.stationId ?? ''
+      valueGetter: (p) => p.data?.stationName ?? p.data?.stationNameSnapshot ?? p.data?.stationId ?? ''
     },
     {
       headerName: '问题归属', field: 'ownershipName', width: 100, pinned: 'left', sortable: true,
@@ -634,7 +661,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                 </div>
                 <div className="cell-bar">
                   <div className="cell-addr">
-                    {selectedLatest ? `已选：${selectedLatest.lineNameSnapshot ?? ''} ${selectedLatest.stationNameSnapshot ?? ''}（v${selectedLatest.version}）` : '单击选中一行，双击编辑或打开详情'}
+                    {selectedLatest ? `已选：${selectedLatest.lineName ?? selectedLatest.lineNameSnapshot ?? ''} ${selectedLatest.stationName ?? selectedLatest.stationNameSnapshot ?? ''}（v${selectedLatest.version}）` : '单击选中一行，双击编辑或打开详情'}
                   </div>
                   <div><span className="muted small">单元格编辑栏：在右侧详情抽屉中编辑完整字段；双击“状态”单元格可直接切换。Esc 关闭抽屉。</span></div>
                   <div className="cell-actions">
@@ -666,7 +693,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                   onCollapse={() => setRightCollapsed(true)}
                   onPair={() => { setShowPair(true); setPairCode(null); }}
                   onCopyAddress={() => { const addr = probe ? probe.lan_ips.map((ip) => `https://${ip}:${probe.lan_port}`).join('\n') : ''; navigator.clipboard?.writeText(addr); toast.push('已复制服务器地址', 'success'); }}
-                  onPortCheck={async () => { try { const r = await api.post<{ ok: boolean; tips: string[] }>('/api/admin/probe/port-check', {}); toast.push(r.ok ? '端口监听正常' : '端口检测异常', r.ok ? 'success' : 'error'); } catch (e) { showToastError(e); } }}
+                  onPortCheck={runPortCheck}
                   onDataDir={() => setShowDataDir(true)}
                 />
               )}
@@ -696,7 +723,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
 
       {activeTab === 'report' && (
         <div className="workspace" style={{ overflow: 'auto', display: 'block' }}>
-          <ReportPage master={master} filter={filter} onFilterChange={(f) => { setFilter(f); loadRecords(f); }} rows={rows} total={stats.total} onRunQuery={() => loadRecords(filterRef.current)} />
+          <ReportPage master={master} filter={filter} onFilterChange={(f) => { setFilter(f); loadRecords(f); }} />
         </div>
       )}
 
@@ -717,8 +744,6 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
               const exists = prev.some((x) => x.id === row.id);
               return exists ? prev.map((x) => (x.id === row.id ? row : x)) : [row, ...prev];
             });
-            // 新增记录后同步刷新服务端总数（报表页“服务端总计”依赖该值）
-            setStats((s) => (showEditor === 'new' ? { total: s.total + 1 } : s));
             setSelected(row);
             setDrawerOpen(true);
             loadProbe();
@@ -743,6 +768,16 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       )}
 
       {showMaster && <MasterDataModal onClose={() => { setShowMaster(false); loadMaster(); }} onSaved={() => { loadMaster(); loadRecords(filterRef.current); }} />}
+      {showPortCheck && portCheck && (
+        <PortCheckModal
+          result={portCheck}
+          message={portCheckMsg}
+          busy={firewallBusy}
+          onRecheck={runPortCheck}
+          onAllow={allowLanPort}
+          onClose={() => { setShowPortCheck(false); setPortCheckMsg(null); }}
+        />
+      )}
       {showDataDir && <DataDirModal onClose={() => { setShowDataDir(false); loadProbe(); }} />}
       {showAudit && <AuditModal onClose={() => setShowAudit(false)} />}
       {showUpdateNotes && update && (
@@ -887,7 +922,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
               onCollapse={() => setShowNarrowRight(false)}
               onPair={() => { setShowNarrowRight(false); setShowPair(true); setPairCode(null); }}
               onCopyAddress={() => { const addr = probe ? probe.lan_ips.map((ip) => `https://${ip}:${probe.lan_port}`).join('\n') : ''; navigator.clipboard?.writeText(addr); toast.push('已复制服务器地址', 'success'); }}
-              onPortCheck={async () => { try { const r = await api.post<{ ok: boolean; tips: string[] }>('/api/admin/probe/port-check', {}); toast.push(r.ok ? '端口监听正常' : '端口检测异常', r.ok ? 'success' : 'error'); } catch (e) { showToastError(e); } }}
+              onPortCheck={runPortCheck}
               onDataDir={() => { setShowNarrowRight(false); setShowDataDir(true); }}
             />
           </div>
@@ -923,15 +958,21 @@ function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck, onD
             <div className="kv"><span className="k">数据目录</span><span className="v mono" style={{ overflowWrap: 'anywhere' }}>{probe.data_dir}</span></div>
             <div className="kv"><span className="k">数据目录剩余</span><span className={`v ${probe.disk_warn ? 'badge deleted' : ''}`}>{fmtGB(probe.disk_free_bytes)}</span></div>
             <div className="kv"><span className="k">记录总数</span><span className="v">{probe.total_records}</span></div>
-            <div className="kv"><span className="k">今日新增</span><span className="v">{probe.today_records}</span></div>
-            <div className="kv"><span className="k">最近上传</span><span className="v">{fmtLocal(probe.last_upload_at) || '—'}</span></div>
+            <div className="kv"><span className="k">今日记录（业务日期）</span><span className="v">{probe.today_records}</span></div>
+            <div className="kv"><span className="k">最近设备通信</span><span className="v">{fmtLocal(probe.last_upload_at) || '—'}</span></div>
             {probe.disk_warn && <div className="notice warn mt8">磁盘剩余空间低于 5 GB，请尽快清理或扩容。</div>}
+            {probe.lan_firewall_allowed === false && (
+              <div className="notice warn mt8">
+                Windows 防火墙尚未放行入站 TCP {probe.lan_port}（当前网络：{probe.lan_firewall_profiles}），手机将无法连接。
+                <div style={{ marginTop: 6 }}><button className="rbtn" onClick={onPortCheck}>检测并自动放行…</button></div>
+              </div>
+            )}
             <div className="gap8 mt8 mb8">
               <button className="rbtn primary" onClick={onPair}>生成配对码</button>
               <button className="rbtn" onClick={onCopyAddress}>复制地址</button>
             </div>
             <button className="rbtn mt8" style={{ width: '100%', justifyContent: 'center' }} onClick={onDataDir}>更改数据目录…</button>
-            <button className="rbtn mt8" style={{ width: '100%', justifyContent: 'center' }} onClick={onPortCheck}>检测端口 / 防火墙说明</button>
+            <button className="rbtn mt8" style={{ width: '100%', justifyContent: 'center' }} onClick={onPortCheck}>检测端口 / 防火墙</button>
             <h4 style={{ margin: '14px 0 6px', fontSize: 12, color: 'var(--muted)' }}>已配对设备</h4>
             {probe.devices.length === 0 && <div className="muted small">暂无配对设备</div>}
             {probe.devices.map((d) => (
@@ -956,6 +997,42 @@ function ProbePanel({ probe, onCollapse, onPair, onCopyAddress, onPortCheck, onD
 function fmtGB(bytes: number) {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+}
+
+function PortCheckModal({ result, message, busy, onRecheck, onAllow, onClose }: {
+  result: PortCheckResult; message: string | null; busy: boolean; onRecheck: () => void; onAllow: () => void; onClose: () => void;
+}) {
+  return (
+    <Modal
+      title="端口与防火墙检测"
+      size="narrow"
+      onClose={onClose}
+      footer={
+        <>
+          {!result.ok && (
+            <button className="rbtn primary" onClick={onAllow} disabled={busy}>{busy ? '等待管理员授权…' : '自动放行端口（需管理员授权）'}</button>
+          )}
+          <button className="rbtn" onClick={onRecheck} disabled={busy}>{busy ? '检测中…' : '重新检测'}</button>
+          <button className="rbtn" onClick={onClose}>关闭</button>
+        </>
+      }
+    >
+      <div className={`notice ${result.ok ? 'success' : 'warn'}`}>{result.summary}</div>
+      {message && <div className="notice info mt8">{message}</div>}
+      <div className="mt8">
+        <div className="kv"><span className="k">局域网端口（手机）</span><span className="v">{result.lan_port}（HTTPS）· {result.listening ? '正在监听' : '未监听'}</span></div>
+        <div className="kv"><span className="k">本机工作台端口</span><span className="v">127.0.0.1:{result.local_port}</span></div>
+        <div className="kv"><span className="k">当前网络类别</span><span className="v">{result.current_profiles}</span></div>
+        <div className="kv"><span className="k">Windows 防火墙</span><span className="v">{result.firewall_enabled ? '已开启' : '未开启'} · {result.firewall_allows ? '已放行' : '未放行'}</span></div>
+        <div className="kv"><span className="k">放行规则</span><span className="v">{result.matched_rules.length > 0 ? result.matched_rules.join('、') : '（未找到）'}</span></div>
+        <div className="kv"><span className="k">管理员权限</span><span className="v">{result.is_admin ? '当前进程已是管理员' : '当前非管理员（自动放行会弹出 UAC 授权，需在服务器本机确认）'}</span></div>
+      </div>
+      <h4 style={{ margin: '12px 0 6px', fontSize: 12, color: 'var(--muted)' }}>排查提示</h4>
+      <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+        {result.tips.map((t, i) => <li key={i} style={{ marginBottom: 4 }}>{t}</li>)}
+      </ul>
+    </Modal>
+  );
 }
 
 type DataDirInfoResp = {
@@ -1146,7 +1223,7 @@ function PhotoViewerModal({ row, onClose }: { row: RecordRow; onClose: () => voi
   }, [row.id]);
   const photos = (row.photos ?? []).filter((p) => !p.deletedAt);
   return (
-    <Modal title={`照片查看 · ${row.stationNameSnapshot ?? ''}`} size="wide" onClose={onClose} footer={<button className="rbtn" onClick={onClose}>关闭</button>}>
+    <Modal title={`照片查看 · ${row.stationName ?? row.stationNameSnapshot ?? ''}`} size="wide" onClose={onClose} footer={<button className="rbtn" onClick={onClose}>关闭</button>}>
       {photos.length === 0 && <div className="muted">该记录没有照片</div>}
       <div className="photo-grid">
         {photos.map((ph, i) => (
@@ -1160,27 +1237,56 @@ function PhotoViewerModal({ row, onClose }: { row: RecordRow; onClose: () => voi
   );
 }
 
-function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }: {
-  master: MasterData | null; filter: RecordFilter; onFilterChange: (f: RecordFilter) => void; rows: RecordRow[]; total: number; onRunQuery: () => void;
+function ReportPage({ master, filter, onFilterChange }: {
+  master: MasterData | null; filter: RecordFilter; onFilterChange: (f: RecordFilter) => void;
 }) {
   const toast = useToast();
+  const pushToast = toast.push;
   const [reportType, setReportType] = useState('日报');
   const [busy, setBusy] = useState(false);
   const [aiSummary, setAiSummary] = useState('');
+  const [reportRows, setReportRows] = useState<RecordRow[]>([]);
+  const [reportTotal, setReportTotal] = useState(0);
+  const [loadingRows, setLoadingRows] = useState(false);
+
+  // 报表页统计必须覆盖筛选条件下的全部记录（台账列表只加载单页 500 条）：按 1000 条一页逐页取全
+  const loadAllRows = useCallback(async () => {
+    setLoadingRows(true);
+    try {
+      const collected: RecordRow[] = [];
+      let total = 0;
+      for (let page = 1; page <= 50; page++) {
+        const query = { ...filter, page, page_size: 1000, sort_by: 'occurred_start', sort_dir: 'asc' };
+        const res = await api.get<RecordList>(`/api/admin/records${buildQuery(query)}`);
+        total = res.total;
+        collected.push(...res.items);
+        if (collected.length >= res.total || res.items.length === 0) break;
+      }
+      setReportRows(collected);
+      setReportTotal(total);
+    } catch (e) {
+      pushToast(errMsg(e), 'error');
+    } finally {
+      setLoadingRows(false);
+    }
+  }, [filter, pushToast]);
+
+  useEffect(() => { loadAllRows(); }, [loadAllRows]);
+
   const summary = useMemo(() => {
-    const closed = rows.filter((r) => r.status === 'closed').length;
-    const open = rows.filter((r) => r.status === 'open').length;
-    const byLine = new Map<string, { name: string; count: number; closed: number; open: number; photos: number }>();
-    for (const r of rows) {
-      const key = r.lineNameSnapshot ?? r.lineId;
-      const cur = byLine.get(key) ?? { name: key, count: 0, closed: 0, open: 0, photos: 0 };
+    const closed = reportRows.filter((r) => r.status === 'closed').length;
+    const open = reportRows.filter((r) => r.status === 'open').length;
+    const byLine = new Map<string, { key: string; name: string; count: number; closed: number; open: number; photos: number }>();
+    for (const r of reportRows) {
+      const name = r.lineName ?? r.lineNameSnapshot ?? r.lineId;
+      const cur = byLine.get(r.lineId) ?? { key: r.lineId, name, count: 0, closed: 0, open: 0, photos: 0 };
       cur.count++; if (r.status === 'closed') cur.closed++; else cur.open++; cur.photos += r.photoCount;
-      byLine.set(key, cur);
+      byLine.set(r.lineId, cur);
     }
     const byShift = new Map<string, number>();
-    for (const r of rows) byShift.set(r.shiftName ?? '未归类', (byShift.get(r.shiftName ?? '未归类') ?? 0) + 1);
+    for (const r of reportRows) byShift.set(r.shiftName ?? '未归类', (byShift.get(r.shiftName ?? '未归类') ?? 0) + 1);
     return { closed, open, byLine: [...byLine.values()], byShift: [...byShift.entries()] };
-  }, [rows]);
+  }, [reportRows]);
 
   const exportExcel = async () => {
     setBusy(true);
@@ -1212,9 +1318,9 @@ function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }:
       <span>班次：${esc(master?.shifts.find((s) => s.id === filter.shift_id)?.name ?? '全部')}</span>
       <span>线体：${esc(master?.lines.find((l) => l.id === filter.line_id)?.name ?? '全部')}</span>
       <span>生成时间：${new Date().toLocaleString('zh-CN')}</span></div>
-      <h2>概览</h2><table><tr><th>记录总数</th><th>已完成</th><th>进行中</th></tr><tr><td>${rows.length}</td><td>${summary.closed}</td><td>${summary.open}</td></tr></table>
+      <h2>概览</h2><table><tr><th>记录总数</th><th>已完成</th><th>进行中</th></tr><tr><td>${reportRows.length}</td><td>${summary.closed}</td><td>${summary.open}</td></tr></table>
       <h2>问题明细</h2>      <table><tr><th>业务日期</th><th>班次</th><th>线体</th><th>工位</th><th>问题归属</th><th>发生开始</th><th>发生结束</th><th>状态</th><th>问题</th><th>简单分析</th><th>处理与解决</th><th>记录人</th></tr>
-      ${rows.map((r) => `<tr><td>${esc(r.businessDate ?? '')}</td><td>${esc(r.shiftName ?? '')}</td><td>${esc(r.lineNameSnapshot ?? r.lineId)}</td><td>${esc(r.stationNameSnapshot ?? r.stationId)}</td><td>${esc(r.ownershipName ?? '')}</td><td>${esc(fmtLocal(r.occurredStart))}</td><td>${esc(fmtLocal(r.occurredEnd))}</td><td>${r.status === 'closed' ? '已完成' : '进行中'}</td><td>${esc(r.problem)}</td><td>${esc(r.analysis)}</td><td>${esc(r.resolution)}</td><td>${esc(r.operatorLabel ?? '')}</td></tr>`).join('')}
+      ${reportRows.map((r) => `<tr><td>${esc(r.businessDate ?? '')}</td><td>${esc(r.shiftName ?? '')}</td><td>${esc(r.lineName ?? r.lineNameSnapshot ?? r.lineId)}</td><td>${esc(r.stationName ?? r.stationNameSnapshot ?? r.stationId)}</td><td>${esc(r.ownershipName ?? '')}</td><td>${esc(fmtLocal(r.occurredStart))}</td><td>${esc(fmtLocal(r.occurredEnd))}</td><td>${r.status === 'closed' ? '已完成' : '进行中'}</td><td>${esc(r.problem)}</td><td>${esc(r.analysis)}</td><td>${esc(r.resolution)}</td><td>${esc(r.operatorLabel ?? '')}</td></tr>`).join('')}
       </table>
       ${aiSummary ? `<h2>AI 辅助摘要（AI 生成，需人工复核）</h2><pre>${esc(aiSummary)}</pre>` : ''}
       <script>window.onload=function(){window.print();}</script></body></html>`;
@@ -1247,18 +1353,18 @@ function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }:
             {(master?.lines ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
-        <button className="rbtn" onClick={onRunQuery}>查询</button>
+        <button className="rbtn" onClick={loadAllRows} disabled={loadingRows}>{loadingRows ? '查询中…' : '查询'}</button>
         <button className="rbtn primary" onClick={exportExcel} disabled={busy}>{busy ? '导出中…' : '导出 Excel'}</button>
-        <button className="rbtn" onClick={printPage} disabled={rows.length === 0}>打印 / 另存 PDF</button>
+        <button className="rbtn" onClick={printPage} disabled={reportRows.length === 0}>打印 / 另存 PDF</button>
       </div>
       <div className="gap8 mb8">
         <input type="text" style={{ minWidth: 380, border: '1px solid #d0d7de', borderRadius: 3, padding: '4px 7px' }} placeholder="可选：填入 AI 辅助摘要，导出时作为单独工作表（保留 AI 标识）" value={aiSummary} onChange={(e) => setAiSummary(e.target.value)} />
       </div>
       <div className="pane">
-        <div className="pane-header">概览（筛选结果 {rows.length} 条 / 服务端总计 {total} 条）</div>
+        <div className="pane-header">概览（筛选结果 {reportRows.length} 条 / 服务端总计 {reportTotal} 条{loadingRows ? '，加载中…' : ''}）</div>
         <div className="pane-body">
           <div className="gap8" style={{ marginBottom: 10 }}>
-            <span className="badge gray">记录总数 {rows.length}</span>
+            <span className="badge gray">记录总数 {reportRows.length}</span>
             <span className="badge closed">已完成 {summary.closed}</span>
             <span className="badge open">进行中 {summary.open}</span>
             {summary.byShift.map(([name, count]) => <span key={name} className="badge blue">{name}：{count}</span>)}
@@ -1266,7 +1372,7 @@ function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }:
           <table className="data-table" style={{ marginBottom: 14 }}>
             <thead><tr><th>线体</th><th>本期记录数</th><th>已完成</th><th>进行中</th><th>照片数</th></tr></thead>
             <tbody>
-              {summary.byLine.map((l) => <tr key={l.name}><td>{l.name}</td><td>{l.count}</td><td>{l.closed}</td><td>{l.open}</td><td>{l.photos}</td></tr>)}
+              {summary.byLine.map((l) => <tr key={l.key}><td>{l.name}</td><td>{l.count}</td><td>{l.closed}</td><td>{l.open}</td><td>{l.photos}</td></tr>)}
               {summary.byLine.length === 0 && <tr><td colSpan={5} className="muted">当前筛选下没有记录</td></tr>}
             </tbody>
           </table>
@@ -1275,16 +1381,16 @@ function ReportPage({ master, filter, onFilterChange, rows, total, onRunQuery }:
             <table className="data-table">
               <thead><tr><th>业务日期</th><th>班次</th><th>线体</th><th>工位</th><th>问题归属</th><th>发生开始</th><th>状态</th><th>问题</th><th>记录人</th></tr></thead>
               <tbody>
-                {rows.map((r) => (
+                {reportRows.map((r) => (
                   <tr key={r.id}>
-                    <td>{r.businessDate}</td><td>{r.shiftName}</td><td>{r.lineNameSnapshot}</td><td>{r.stationNameSnapshot}</td>
+                    <td>{r.businessDate}</td><td>{r.shiftName}</td><td>{r.lineName ?? r.lineNameSnapshot ?? r.lineId}</td><td>{r.stationName ?? r.stationNameSnapshot ?? r.stationId}</td>
                     <td>{r.ownershipName ?? ''}</td>
                     <td>{fmtLocal(r.occurredStart)}</td>
                     <td><Badge kind={r.status === 'closed' ? 'closed' : 'open'}>{statusLabel(r.status)}</Badge></td>
                     <td>{r.problem}</td><td>{r.operatorLabel}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={9} className="muted">当前筛选下没有记录</td></tr>}
+                {reportRows.length === 0 && <tr><td colSpan={9} className="muted">当前筛选下没有记录</td></tr>}
               </tbody>
             </table>
           </div>
@@ -1407,7 +1513,7 @@ function AiPage({ master, filter, rows, selected, onOpenRecord, onAiApplied }: {
             <label>范围
               <select value={scope} onChange={(e) => setScope(e.target.value as 'filtered' | 'selected')}>
                 <option value="filtered">当前筛选结果（{rows.length} 条）</option>
-                <option value="selected" disabled={!selected}>{selected ? `仅选中记录（${selected.stationNameSnapshot ?? selected.id.slice(0, 8)}）` : '未选中记录'}</option>
+                <option value="selected" disabled={!selected}>{selected ? `仅选中记录（${selected.stationName ?? selected.stationNameSnapshot ?? selected.id.slice(0, 8)}）` : '未选中记录'}</option>
               </select>
             </label>
             <label><input type="checkbox" checked={includeOperator} onChange={(e) => setIncludeOperator(e.target.checked)} /> 发送记录人标签</label>

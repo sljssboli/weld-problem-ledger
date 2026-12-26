@@ -18,7 +18,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
   };
   const firstLine = (master?.lines ?? [])[0];
   const [lineId, setLineId] = useState<string>(initial?.lineId ?? firstLine?.id ?? '');
-  const [station, setStation] = useState<string>(initial ? (initial.stationNameSnapshot || initial.stationId) : '');
+  const [station, setStation] = useState<string>(initial ? (initial.stationName || initial.stationNameSnapshot || initial.stationId) : '');
   const [ownershipId, setOwnershipId] = useState<string>(initial?.ownershipId ?? '');
   const [problem, setProblem] = useState(initial?.problem ?? '');
   const [analysis, setAnalysis] = useState(initial?.analysis ?? '');
@@ -114,7 +114,7 @@ export function RecordEditorModal({ initial, master, onClose, onSaved }: {
 
   return (
     <Modal
-      title={initial ? `编辑记录 · ${initial.stationNameSnapshot ?? ''}` : '新增记录'}
+      title={initial ? `编辑记录 · ${initial.stationName ?? initial.stationNameSnapshot ?? ''}` : '新增记录'}
       size="wide"
       onClose={onClose}
       footer={

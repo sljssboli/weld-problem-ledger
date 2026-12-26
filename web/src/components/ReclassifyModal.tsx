@@ -30,7 +30,7 @@ export function ReclassifyModal({ row, master, onClose, onDone }: { row: RecordR
     >
       {error && <div className="notice error">{error}</div>}
       <div className="notice warn">重新归类只修改本条记录的业务日期/班次，不会按新规则批量重算历史记录；操作会写入审计日志并标记“重新归类”。</div>
-      <div className="field"><label>记录</label><input type="text" value={`${row.lineNameSnapshot ?? ''} ${row.stationNameSnapshot ?? ''} · ${row.id.slice(0, 8)}`} readOnly /></div>
+      <div className="field"><label>记录</label><input type="text" value={`${row.lineName ?? row.lineNameSnapshot ?? ''} ${row.stationName ?? row.stationNameSnapshot ?? ''} · ${row.id.slice(0, 8)}`} readOnly /></div>
       <div className="field"><label>业务日期</label><input type="date" value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} /></div>
       <div className="field"><label>班次</label>
         <select value={shiftId} onChange={(e) => setShiftId(e.target.value)}>

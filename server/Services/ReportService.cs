@@ -19,8 +19,13 @@ public class ReportService
 
     public (byte[] Content, string FileName) GenerateExcel(RecordFilter filter, string generatedBy, string reportType, string? aiSummary = null)
     {
-        var items = _records.Query(filter).Items;
-        var allRuleMatches = items;
+        // 导出必须覆盖筛选条件下全部记录：RecordsService.Query 的分页上限 1000 不适用于报表
+        var items = QueryAll(filter);
+        var lineGroups = items
+            .GroupBy(x => x.LineId)
+            .OrderBy(g => LineSortOrder(g.Key))
+            .ThenBy(g => LineDisplayName(g.First()), StringComparer.Ordinal)
+            .ToList();
 
         using var wb = new XLWorkbook();
         var wsOverview = wb.Worksheets.Add("概览");
@@ -45,7 +50,7 @@ public class ReportService
         wsOverview.Cell(6, 1).Value = "状态"; wsOverview.Cell(6, 2).Value = filter.Status ?? "全部";
         wsOverview.Cell(7, 1).Value = "生成时间"; wsOverview.Cell(7, 2).Value = now;
         wsOverview.Cell(8, 1).Value = "生成人"; wsOverview.Cell(8, 2).Value = generatedBy;
-        wsOverview.Cell(9, 1).Value = "说明"; wsOverview.Cell(9, 2).Value = "统计截至生成时间；软删除记录默认不计入。";
+        wsOverview.Cell(9, 1).Value = "说明"; wsOverview.Cell(9, 2).Value = "统计截至生成时间；软删除记录默认不计入；线体按当前主数据归并（主数据已删除时回退记录快照名）；线体汇总的“工位数”为本期记录涉及的不同工位名称数。";
         wsOverview.Cell(11, 1).Value = "记录总数"; wsOverview.Cell(11, 2).Value = total;
         wsOverview.Cell(12, 1).Value = "已完成"; wsOverview.Cell(12, 2).Value = closed;
         wsOverview.Cell(13, 1).Value = "进行中"; wsOverview.Cell(13, 2).Value = open;
@@ -63,9 +68,9 @@ public class ReportService
         row++;
         wsOverview.Cell(row, 1).Value = "按线体统计"; wsOverview.Cell(row, 1).Style.Font.Bold = true; row++;
         wsOverview.Cell(row, 1).Value = "线体"; wsOverview.Cell(row, 2).Value = "记录数"; wsOverview.Cell(row, 3).Value = "已完成"; wsOverview.Cell(row, 4).Value = "进行中"; row++;
-        foreach (var g in items.GroupBy(x => x.LineNameSnapshot ?? x.LineId).OrderBy(x => x.Key))
+        foreach (var g in lineGroups)
         {
-            wsOverview.Cell(row, 1).Value = g.Key;
+            wsOverview.Cell(row, 1).Value = LineDisplayName(g.First());
             wsOverview.Cell(row, 2).Value = g.Count();
             wsOverview.Cell(row, 3).Value = g.Count(x => x.Status == "closed");
             wsOverview.Cell(row, 4).Value = g.Count(x => x.Status == "open");
@@ -78,11 +83,10 @@ public class ReportService
         for (var i = 0; i < hdr.Length; i++) wsLine.Cell(1, i + 1).Value = hdr[i];
         StyleHeader(wsLine, hdr.Length);
         var lineRow = 2;
-        var stations = _master.GetStations(includeInactive: true);
-        foreach (var g in items.GroupBy(x => new { x.LineId, Name = x.LineNameSnapshot ?? x.LineId }).OrderBy(x => x.Key.Name))
+        foreach (var g in lineGroups)
         {
-            wsLine.Cell(lineRow, 1).Value = g.Key.Name;
-            wsLine.Cell(lineRow, 2).Value = stations.Count(s => s.LineId == g.Key.LineId);
+            wsLine.Cell(lineRow, 1).Value = LineDisplayName(g.First());
+            wsLine.Cell(lineRow, 2).Value = g.Select(StationDisplayName).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Count();
             wsLine.Cell(lineRow, 3).Value = g.Count();
             wsLine.Cell(lineRow, 4).Value = g.Count(x => x.Status == "closed");
             wsLine.Cell(lineRow, 5).Value = g.Count(x => x.Status == "open");
@@ -96,12 +100,12 @@ public class ReportService
         for (var i = 0; i < detailHdr.Length; i++) wsDetail.Cell(1, i + 1).Value = detailHdr[i];
         StyleHeader(wsDetail, detailHdr.Length);
         var d = 2;
-        foreach (var r in allRuleMatches.OrderBy(x => x.OccurredStart))
+        foreach (var r in items.OrderBy(x => x.OccurredStart))
         {
             wsDetail.Cell(d, 1).Value = r.BusinessDate ?? "";
             wsDetail.Cell(d, 2).Value = r.ShiftName ?? "";
-            wsDetail.Cell(d, 3).Value = r.LineNameSnapshot ?? r.LineId;
-            wsDetail.Cell(d, 4).Value = r.StationNameSnapshot ?? r.StationId;
+            wsDetail.Cell(d, 3).Value = LineDisplayName(r);
+            wsDetail.Cell(d, 4).Value = StationDisplayName(r);
             wsDetail.Cell(d, 5).Value = ToLocalText(r.OccurredStart);
             wsDetail.Cell(d, 6).Value = ToLocalText(r.OccurredEnd);
             wsDetail.Cell(d, 7).Value = r.Status == "closed" ? "已完成" : "进行中";
@@ -130,10 +134,10 @@ public class ReportService
         for (var i = 0; i < openHdr.Length; i++) wsOpen.Cell(1, i + 1).Value = openHdr[i];
         StyleHeader(wsOpen, openHdr.Length);
         var o = 2;
-        foreach (var r in allRuleMatches.Where(x => x.Status == "open").OrderBy(x => x.OccurredStart))
+        foreach (var r in items.Where(x => x.Status == "open").OrderBy(x => x.OccurredStart))
         {
-            wsOpen.Cell(o, 1).Value = r.LineNameSnapshot ?? r.LineId;
-            wsOpen.Cell(o, 2).Value = r.StationNameSnapshot ?? r.StationId;
+            wsOpen.Cell(o, 1).Value = LineDisplayName(r);
+            wsOpen.Cell(o, 2).Value = StationDisplayName(r);
             wsOpen.Cell(o, 3).Value = ToLocalText(r.OccurredStart);
             wsOpen.Cell(o, 4).Value = "进行中";
             wsOpen.Cell(o, 5).Value = r.Problem;
@@ -148,13 +152,13 @@ public class ReportService
         for (var i = 0; i < photoHdr.Length; i++) wsPhoto.Cell(1, i + 1).Value = photoHdr[i];
         StyleHeader(wsPhoto, photoHdr.Length);
         var p = 2;
-        foreach (var r in allRuleMatches)
+        foreach (var r in items)
         {
             foreach (var ph in r.Photos ?? new())
             {
                 wsPhoto.Cell(p, 1).Value = r.Id;
-                wsPhoto.Cell(p, 2).Value = r.LineNameSnapshot ?? r.LineId;
-                wsPhoto.Cell(p, 3).Value = r.StationNameSnapshot ?? r.StationId;
+                wsPhoto.Cell(p, 2).Value = LineDisplayName(r);
+                wsPhoto.Cell(p, 3).Value = StationDisplayName(r);
                 wsPhoto.Cell(p, 4).Value = ph.Id;
                 wsPhoto.Cell(p, 5).Value = ToLocalText(ph.CapturedAt);
                 wsPhoto.Cell(p, 6).Value = SourceLabel(ph.Source);
@@ -289,6 +293,14 @@ public class ReportService
         if (!string.IsNullOrWhiteSpace(snapshot)) return snapshot;
         return string.IsNullOrWhiteSpace(lineId) ? "未指定线体" : lineId;
     }
+
+    // 报表内显示统一使用当前主数据名称（QueryAll 返回的 LineName / StationName），主数据缺失时才回退历史快照。
+    private string LineDisplayName(RecordRow r)
+        => !string.IsNullOrWhiteSpace(r.LineName) ? r.LineName!.Trim() : ResolveLineName(r.LineId, r.LineNameSnapshot);
+
+    private static string StationDisplayName(RecordRow r)
+        => !string.IsNullOrWhiteSpace(r.StationName) ? r.StationName!.Trim()
+            : (!string.IsNullOrWhiteSpace(r.StationNameSnapshot) ? r.StationNameSnapshot!.Trim() : (r.StationId ?? "").Trim());
 
     private int LineSortOrder(string lineId)
     {

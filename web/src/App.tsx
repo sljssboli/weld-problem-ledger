@@ -105,7 +105,7 @@ export default function App() {
             <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" onKeyDown={(e) => { if (e.key === 'Enter') doSetup(); }} />
           </div>
           <button className="btn-primary" onClick={doSetup} disabled={busy}>{busy ? '初始化中…' : '完成初始化并进入工作台'}</button>
-          <p className="small muted" style={{ marginTop: 12 }}>首次启动还包含：检查数据目录可写、生成自签 HTTPS 证书（端口 17860）、初始化默认线体与班次规则。请在 Windows 防火墙放行 TCP 17860（专用网络）。</p>
+          <p className="small muted" style={{ marginTop: 12 }}>首次启动还包含：检查数据目录可写、生成自签 HTTPS 证书（端口 17860）、初始化默认线体与班次规则，并自动在 Windows 防火墙放行入站 TCP 17860（需要管理员授权，弹出 UAC 时请点“是”）。如仍被拦截，可在工作台右侧服务器探针点“检测端口 / 防火墙”查看并自动放行。</p>
         </div>
       </div>
     );

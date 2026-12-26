@@ -4,7 +4,7 @@
 所有命令均以仓库根目录为工作目录（Windows PowerShell）。
 
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
-- 当前版本：`v2.0.0`（v1.0.17 之后版本号重置：切换固定正式签名后的新基线，Android versionCode 从 10017 → 20000）
+- 当前版本：`v2.0.6`（v1.0.17 之后版本号重置为 2.0.0 作为固定正式签名新基线，Android versionCode 从 10017 → 20000；此后按 2.0.x 递增）
 - 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
 - 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 
@@ -175,7 +175,9 @@ Job：
 |---|---|---|---|
 | `android` | ubuntu-latest | Java 17 + Flutter 3.50.4 → 解析版本 → 可选写入 keystore → `flutter pub get/analyze/test` → `flutter build apk --release` → 重命名 + sha256 | `android-apk`: `ProblemLedger-android-v<ver>.apk`、`SHA256SUMS-android.txt` |
 | `windows` | windows-latest | Node 22 → `npm ci && npm run build` → .NET 10 → `dotnet test` → `dotnet publish` 单文件 → 重命名 + sha256 | `windows-exe`: `ProblemLedger-win-x64.exe`、`SHA256SUMS-windows.txt` |
-| `release` | ubuntu-latest | 仅 `refs/tags/v*`；下载两个 artifact → `softprops/action-gh-release@v2`（自动生成 Release Notes） | GitHub Release 4 个资产 |
+| `release` | ubuntu-latest | 仅 `refs/tags/v*`；下载两个 artifact → `softprops/action-gh-release@v2`（先按 GitHub 自动生成的 Release Notes 发布） | GitHub Release 4 个资产 |
+
+> 更新提示内容来自 Release 正文：`release.ps1 -Notes "..."` 会在推 tag 后轮询等待 CI 创建 Release，并把正文改写为 `## 本次改动` + `-Notes` 内容（末尾带 `<!-- pl-release-notes -->` 标记），PC 工作台与手机端更新弹窗直接展示该正文。不传 `-Notes` 时 Release 正文保持 GitHub 自动生成内容。
 
 ### 4.2 标准发布步骤（推荐用脚本）
 
@@ -191,16 +193,17 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Pus
 #    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v2.0.1
 ```
 
-脚本行为：改四处版本号 → 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z`。
+脚本行为：改四处版本号（`pubspec.yaml`、`globals.dart`、`csproj`、`package.json`，并同步 `package-lock.json` 根条目）→ 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter pub get/analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z` → 传了 `-Notes` 时等待 CI 创建 Release 并把改动说明写入 Release 正文（约 3~8 分钟）。
 `git push` 因网络失败时，脚本会自动回退到 GitHub REST API 推送（见 §4.4）。
 
 常用开关：
 
 | 开关 | 作用 |
 |---|---|
-| `-Version 2.0.1` | 指定版本（不带 `v`）；省略时按 `-Bump patch|minor|major` 自动递增 |
+| `-Version 2.0.1` | 指定版本（可带/不带 `v`）；省略时按 `-Bump patch|minor|major` 自动递增 |
 | `-Push` | 提交、打 tag 后推送到 GitHub（不加 `-Push` 时只做本地提交与打 tag，不推送） |
 | `-Message "..."` | 自定义提交说明（默认 `chore(release): vX.Y.Z`） |
+| `-Notes "..."` | 本次改动清单：写入提交正文，并在 Release 生成后写入 Release 正文（更新提示直接展示） |
 | `-VerifyOnly` | 只做本地验证，不改任何文件 |
 | `-SkipVerify` | 跳过 web/dotnet/flutter 验证（仅改版本时用） |
 | `-SkipWebBuild` | 跳过 `npm run build` |
@@ -330,7 +333,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 
 - 手机：安装 APK（本仓库为固定正式签名，直接覆盖升级；只有 debug 签名版或装过 ≤ v1.0.16 的手机才需先卸载旧版）→ “服务器”页扫描局域网服务端 → 输入 PC 端生成的 6 位配对码 → 自动缓存主数据；之后离线记录，手动上传（上传/检查状态时按 `server_id` + 证书指纹自动找回 IP 变化的已配对服务器）。
 - PC：运行 `ProblemLedger-win-x64.exe`，无命令行窗口，收敛为系统托盘图标；双击托盘图标/右键“打开本机工作台”打开 `http://127.0.0.1:17861`；右键“退出服务（关闭进程）”停止服务。首次运行（未设置管理员密码）会自动打开浏览器引导设置密码。**不要把管理员密码写进仓库或文档。**
-- 手机接入需在 Windows 防火墙放行入站 TCP **17860**（专用网络）：
+- 手机接入需在 Windows 防火墙放行入站 TCP **17860**：服务端启动时自动检测并尝试添加规则 `ProblemLedger LAN 17860`（管理员进程直接 `netsh advfirewall firewall add rule name="ProblemLedger LAN 17860" dir=in action=allow protocol=TCP localport=17860 profile=any enable=yes`；非管理员弹一次 UAC 授权）；未成功时在 PC 探针“检测端口 / 防火墙”点“自动放行端口”，或手动执行：
   ```powershell
   New-NetFirewallRule -DisplayName "ProblemLedger LAN 17860" -Direction Inbound -Protocol TCP -LocalPort 17860 -Action Allow -Profile Any
   ```
@@ -362,7 +365,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 | 新 APK 装不上（解析包错误/签名不一致） | 只出现在未配正式签名（每次 CI 用新 debug 证书）或换过 keystore 时：先卸载旧版再装。本仓库已配固定正式签名（§4.5），正常可直接覆盖升级 |
 | 安装提示“安装包没有签名文件” | 一加/OPPO ColorOS 17 实测：**覆盖安装签名不同的包**会报这条（文案误导，实为签名不一致）。本仓库 v1.0.17 起为固定正式签名，装过 ≤ v1.0.16（debug 证书）的手机需先卸载一次。另：v1.0.15 及更早只有 v2 签名，v1.0.16 起为 v1+v2+v3；手机需 Android ≥ 8.0（minSdk 26） |
 | 改 Web 后本地 exe 页面没变 | 没重新 `npm run build` 或没把 `server/wwwroot/index.html` 一起提交 |
-| 手机扫描不到服务端 | Windows 防火墙未放行入站 TCP 17860（见 §5.1）；服务端需在同一局域网/热点 |
+| 手机扫描不到服务端 | 先看探针面板是否提示“Windows 防火墙尚未放行入站 TCP 17860”（或点“检测端口 / 防火墙”看真实状态并“自动放行端口”，见 §5.1）；再确认同一局域网/热点、专用网络、AP 未开客户端隔离 |
 | 手机提示配对码无效 | 6 位配对码一次性、5 分钟有效；在 PC 端“生成配对码”重新生成 |
 | `scripts/smoke.ps1` 报 SETUP_COMPLETED | 数据目录已初始化：冒烟必须使用全新临时数据目录（§3.5） |
 | 服务端日志在哪 | WinExe 无控制台，`Console` 输出重定向到 `data/logs/server.log` |

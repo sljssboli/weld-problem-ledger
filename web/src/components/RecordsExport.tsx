@@ -159,7 +159,7 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
       {preview && (
         <div className="notice success">当前筛选条件下共 {preview.total} 条记录{preview.total === 0 ? (isFault ? '（导出文件将只含空白模板页）' : '（导出文件将只含表头与概览）') : ''}。</div>
       )}
-      {selected && <div className="small muted">当前选中记录：{selected.stationNameSnapshot ?? selected.id.slice(0, 8)}（导出按筛选条件，不按单条选中）。</div>}
+      {selected && <div className="small muted">当前选中记录：{selected.stationName ?? selected.stationNameSnapshot ?? selected.id.slice(0, 8)}（导出按筛选条件，不按单条选中）。</div>}
     </Modal>
   );
 }

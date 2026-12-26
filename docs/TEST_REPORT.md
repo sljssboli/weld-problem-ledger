@@ -1,8 +1,8 @@
 # 测试报告
 
 - **项目**：焊装现场问题台账系统
-- **版本**：`v2.0.0`（版本号在 v1.0.17 后重置为 2.0.0 作为正式签名新基线；含：手机端“标记完成”对进行中记录不生效修复、浮动 SnackBar 遮挡右下角悬浮按钮修复；服务端测试 109 项、手机端测试 7 项）
-- **报告日期**：2026-12-25
+- **版本**：`v2.0.6`（v1.0.17 后版本号重置为 2.0.0 作为正式签名新基线；本版本含：**Windows 防火墙端口自动放行与真实状态检测**、标准报表全量导出与按当前线体名归并、PC 端统一显示当前主数据名称、报表页按全量统计、探针标签口径对齐；此前版本含：手机端从相册选图、主数据版本自动核对同步、版本更新提示（GitHub Releases）、「故障记录汇报表」模板；服务端测试 133 项、手机端测试 7 项）
+- **报告日期**：2026-12-26
 - **验收基线**：《焊装现场问题台账系统 开发文档 v1.5》§14.2 关键验收用例、§15.4 完成定义
 
 ---
@@ -15,7 +15,7 @@
 | 服务端 | ASP.NET Core / .NET SDK 10.0.400（`net10.0-windows`，WinExe） |
 | PC 前端 | Node.js 22.12.0、React 19、TypeScript 5.9、Vite 6.4、AG Grid Community 34 |
 | 手机端 | Flutter 3.50.4 / Dart 3.14.4（本机**无 Android SDK**，APK 由 GitHub Actions `ubuntu-latest` + Java 17 构建） |
-| CI 最近一次构建 | Actions run `51746099809`（tag `v2.0.0`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（APK 63,963,265 字节 / exe 73,795,355 字节 + 两个 SHA256SUMS）；APK SHA-256 `b7917f6f…4aaab`、exe SHA-256 `e840de3f…5145d7d` 均与 SHA256SUMS 一致；APK 含 v1（`META-INF/CERT.SF`、`CERT.RSA`）+ v2 + v3 签名，证书为固定正式证书 `CN=ProblemLedger`（指纹 `67:E7:0A:35:…:93:E1`），`versionName=2.0.0`、`versionCode=20000` |
+| CI 最近一次构建 | Actions run `51884234565`（tag `v2.0.5`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（`ProblemLedger-android-v2.0.5.apk` 63,996,206 字节 / `ProblemLedger-win-x64.exe` 73,822,510 字节 + 两个 SHA256SUMS）；APK SHA-256 `a48a281e…57a626`、exe SHA-256 `dc8b2ccc…96b23b` 与 SHA256SUMS 一致；Release 正文（更新提示内容）为 `release.ps1 -Notes` 写入的 `## 本次改动`（末尾带 `<!-- pl-release-notes -->` 标记）。APK 沿用固定正式签名流程（证书 `CN=ProblemLedger`，`build.gradle.kts` 强制 v1+v2+v3；该签名配置在 v1.0.16/v1.0.17 已逐项验签，本版本未再解包复核），版本号由 tag 推导为 `versionName=2.0.5`、`versionCode=20005` |
 | 冒烟实例 | `publish\ProblemLedger.exe`（win-x64 自包含单文件，本次重新发布），全新临时数据目录 |
 
 ---
@@ -25,16 +25,16 @@
 | 层次 | 命令 | 结果 |
 |---|---|---|
 | 一键本地验证 | `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly` | **通过** |
-| Web 构建 | `tsc -b && vite build`（含在 VerifyOnly） | 通过（41 modules；JS 1395.27 kB / gzip 396.63 kB，CSS 14.52 kB / gzip 3.73 kB） |
-| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **109 通过 / 0 失败 / 0 跳过** |
+| Web 构建 | `tsc -b && vite build`（含在 VerifyOnly） | 通过（41 modules；JS 1404.99 kB / gzip 399.65 kB，CSS 15.11 kB / gzip 3.84 kB） |
+| 服务端单元测试 | `dotnet test tests\ProblemLedger.Server.Tests` | **133 通过 / 0 失败 / 0 跳过** |
 | 服务端 Release 编译 | `dotnet build server\ProblemLedger.Server.csproj -c Release -t:Rebuild` | **0 警告 / 0 错误** |
 | 手机端静态检查 | `flutter analyze` | **No issues found!** |
 | 手机端单元测试 | `flutter test` | **7 通过**（`util_test.dart` 5（含新增 `statusAfterSave` 用例）、`localization_test.dart` 1、`widget_test.dart` 1 占位） |
-| 接口冒烟 | `scripts\smoke.ps1`（全新数据目录实例） | **FAILURES: 0**（全部断言 ok） |
+| 接口冒烟 | `scripts\smoke.ps1`（全新数据目录实例） | **FAILURES: 0**（全部断言 ok；本次复跑并新增字段校验断言：`VALIDATION_ERROR` + `details` 含 `station_id`/`problem`/`occurred_start`） |
 | 单文件发布 | `scripts\publish.ps1` | 通过，产出 `publish\ProblemLedger.exe`（SHA-256 见发布输出） |
 | 未授权访问 | 无 Cookie 调 `/api/admin/records`；无令牌调 `https://127.0.0.1:17860/api/v1/bootstrap` | 均返回 `401 UNAUTHORIZED` |
 
-### 2.1 服务端单元测试明细（109 个用例）
+### 2.1 服务端单元测试明细（133 个用例）
 
 | 测试文件 | 用例数 | 覆盖点 |
 |---|---|---|
@@ -42,13 +42,14 @@
 | `ShiftRulesTests` | 18 | 24 小时覆盖校验（空档/重叠/停用班次/零长度段）、默认两班制 8 个边界点（白班开始/结束±1 分、夜班开始、跨零点、00:00、07:59）、跨零点后半段归前一天、生效日期匹配（`effective_from` 取最新、`effective_to` 上界）、UTC 输入换算为服务端时区 |
 | `TimeUtilTests` | 9 | ISO 解析（Z / 显式偏移 / 非法 / 空值）、UTC→中国标准时间（UTC+8）、业务日归属与日起点 UTC、ISO 格式化精度（`+08:00` 与 `.fffZ`） |
 | `SettingsServiceTests` | 3 | `EnsureInitialized` 默认主数据（4 线体，其中 UNDERBODY=下部线 / 2 班次 / 7 问题归属 MECHANICAL、ELECTRICAL、ROBOT、PART、HUMAN、REST、OTHER（机械故障 / 电气故障 / 机器人故障 / 板件原因 / 人为故障 / 吃饭+休息 / 其他）/ 1 班次规则）与默认端口 17860/17861、管理员密码 PBKDF2 哈希（含不存在明文、格式前缀、错误密码、清除密码）、同密码不同盐 |
-| `RecordsServiceTests` | 13 | 真实 SQLite + 临时数据目录：创建时线体名称/归属快照；更新未提供 `line_id`/`ownership_id`/`analysis`/`resolution` 时保留原值；显式空串清空；幂等键重放不产生新版本；幂等键复用但请求内容不同 409；旧版本冲突 409 不覆盖；`conflict_resolved=true` 覆盖并升版本；查询结果类型化且照片批量加载；保存结果 JSON 字段名符合手机端契约（`business_date`/`shift`/`shift_rule_set_id`/`server_time`）；**归属选项被删除后原值未变更仍可改状态并保留归属**；**线体停用后原值未变更仍可改状态并保留线体名称快照**；**改选不存在/已删除的归属仍 400 且不落库**；**历史无归属记录改状态成功** |
+| `RecordsServiceTests` | 14 | 真实 SQLite + 临时数据目录：创建时线体名称/归属快照；更新未提供 `line_id`/`ownership_id`/`analysis`/`resolution` 时保留原值；显式空串清空；幂等键重放不产生新版本；幂等键复用但请求内容不同 409；旧版本冲突 409 不覆盖；`conflict_resolved=true` 覆盖并升版本；查询结果类型化且照片批量加载；保存结果 JSON 字段名符合手机端契约（`business_date`/`shift`/`shift_rule_set_id`/`server_time`）；**归属选项被删除后原值未变更仍可改状态并保留归属**；**线体停用后原值未变更仍可改状态并保留线体名称快照**；**改选不存在/已删除的归属仍 400 且不落库**；**历史无归属记录改状态成功**；**主数据线体/工位改名后 `Query` 返回当前名称（`lineName`/`stationName`）且历史快照保持不变** |
 | `NetworkUtilTests` | 11 | 回环判断：`127.0.0.1`、`127.8.9.10`、`::1`、`::ffff:127.0.0.1` 为真；`192.168.1.20`、`::ffff:192.168.1.20` 为假；`null` 视为进程内调用；IP 规整：`::ffff:192.168.0.20` → `192.168.0.20`、普通 IPv4/`::1`/`null` 原样 |
 | `DbTests` | 2 | 每个连接启用 `synchronous=FULL` 与 `wal_autocheckpoint=100`；`Checkpoint()` 后只复制主库文件（不带 `-wal`/`-shm`）也能读到已提交数据（WAL 已合并落盘） |
 | `MasterDataServiceTests` | 2 | `SaveMasterData` 返回值包含递增后的 `config_version`（修复保存提示 “vundefined”）；线体改名持久化 |
 | `DataDirServiceTests` | 7 | 界面更改数据目录：迁移（复制 ledger.db 且包含最新提交、photos、certs 并写入配置）；不迁移不复制；拒绝相同/子目录/上级目录/相对路径/空路径/已含 ledger.db 的目标；`--data-dir` 或环境变量指定时返回 `DATA_DIR_LOCKED`；重置清除配置并写审计；`GetInfo` 报告来源/可修改/待生效目录 |
 | `UpdateServiceTests` | 19 | 版本比较（12 组：v 前缀/不同位/预发布/非法/current 为预发布）；GitHub Releases 解析与 6 小时缓存节流；预发布/草稿不提示更新；网络失败保留旧缓存并记录错误；HTTP 非 200 记录错误；按手机端版本号判断 has_update；手机端无缓存自动拉取、手动 refresh 强制刷新；`update_enabled=0` 不访问 GitHub |
-| `ReportServiceTests` | 6 | 「故障记录汇报表」模板导出：按业务日期/班次分页（sheet 名 `2026.12.24白班` 等）、字段映射（区域/故障现象/处理方法/原因描述/频次/影响时间/状态/类别）、分类 SUMIF 与比例公式、开动率公式（排除“其他/吃饭+休息”）、说明与合并单元格、下拉校验与 Logo；按线体分文件（多条线体打包 zip、每条线体单独工作簿且仅含本线记录）、单条线体直接返回 xlsx；不按线体合并为按天分页总表；超过 16 行自动扩展并保持公式行号对齐；无记录时生成占位页 |
+| `FirewallServiceTests` | 21 | 防火墙规则/端口判定纯函数：`PortSpecMatches`（单端口/逗号列表/范围/`*`/`Any`/空与不匹配，11 组）、`ProfilesOverlap`（专用↔专用、专用↔公用、全网络 `2147483647`、专用+公用↔公用、域↔公用，5 组）、`ProfilesLabel`（域/专用/公用/未知）、`AppNameMatches`（`*`/空/大小写不同的本 exe 路径匹配，其他程序不匹配）、`RemoteAllowsLan`（`*`/`Any`/`LocalSubnet` 匹配，指定 IP 不匹配）、`RuleName`（`ProblemLedger LAN 17860`）、`IsListening`（TcpListener 打开→检测到、停止→检测不到） |
+| `ReportServiceTests` | 9 | 标准台账报表导出：**传入 `page_size=1` 仍导出全部记录（不受服务端单页 1000 条上限截断，概览/明细/交接-未关闭一致）**；**线体改名后按线体 ID 归并为一行、显示当前主数据名称（旧快照名不再出现），线体汇总“工位数”= 本期记录涉及的不同工位名称数**。 「故障记录汇报表」模板导出：按业务日期/班次分页（sheet 名 `2026.12.24白班` 等）、字段映射（区域/故障现象/处理方法/原因描述/频次/影响时间/状态/类别）、分类 SUMIF 与比例公式、开动率公式（排除“其他/吃饭+休息”）、说明与合并单元格、下拉校验与 Logo；按线体分文件（多条线体打包 zip、每条线体单独工作簿且仅含本线记录）、单条线体直接返回 xlsx；不按线体合并为按天分页总表；超过 16 行自动扩展并保持公式行号对齐；无记录时生成占位页 |
 
 ### 2.2 接口冒烟覆盖（`scripts/smoke.ps1`，`FAILURES: 0`）
 
@@ -60,7 +61,7 @@
 | `bootstrap` / `presence` | 返回 4 条线体且 `config_version >= 1`；presence 返回 `server_time`、`config_version`、`server_id` |
 | 照片上传 | `PUT /api/v1/photos/{sha256}` 成功并返回宽高/mime；重复上传幂等；哈希不匹配 400 |
 | 记录创建与幂等 | 新建 version=1，返回服务端计算的 `business_date` / `shift`；同 `Idempotency-Key` 重放仍为 version=1 |
-| 字段校验 | 缺必填字段返回 400 `VALIDATION_ERROR`（`station_id`、`problem` 字段级错误） |
+| 字段校验 | 缺必填字段返回 400 `VALIDATION_ERROR`，`details` 含 `station_id`、`problem`、`occurred_start` 字段级错误 |
 | PC 人工编辑 | 管理员 GET/PUT 记录 200，version 递增到 2 |
 | 版本冲突 | 设备用旧 `expected_version=1` 提交 → 409 `VERSION_CONFLICT`，`details` 含 `current_version`、`client_expected_version`、`server_record` |
 | 台账/探针/设备/审计 | 列表 total=1；探针 `total_records=1`；设备数 1；审计存在 |
@@ -97,6 +98,12 @@
 | 新增：版本更新提示（服务端代理 GitHub Releases：`/api/admin/update`、`/api/admin/update/check`、`/api/v1/app-update`；启动及每 6 小时自动检查 + 手动检查；PC 工作台横幅/说明弹窗/下载；手机端启动与 6 小时自动提示 + 设置页检查更新 + 打开浏览器下载 APK；离线/超时静默；发版 `release.ps1 -Notes` 写入 Release 说明） | `dotnet test`（`UpdateServiceTests` 19 例）；`flutter analyze` 0 issues、`flutter test` 7/7；Web 构建通过；真机与 GitHub 实际发布联调待 CI 新版本验证 | 服务端/前端/静态检查通过 |
 | 修复：服务端改线体名称/问题归属后手机端主数据不同步（手机端此前只在“上传待传记录/重新配对”时才拉取 `bootstrap`，点“检查服务器状态”只显示版本号不刷新缓存） | 手机端新增 `PreviewBus.refreshIfChanged()`：核对 `presence.config_version`，变化即重新 `bootstrap` 并刷新缓存与 `server_config.config_version`；接入 APP 启动/回到前台（静默）、记录页下拉刷新、服务器页“检查服务器状态（手动）”（提示“主数据已更新到 vN”）；上传前对新建记录预检已停用/删除的问题归属并给出可操作提示；编辑页对失效归属显示黄色提示 | `flutter analyze` 0 issues、`flutter test` 7/7；服务端 109 项通过；真机待安装 v2.0.4 验证 |
 | 新增：手机端记录表单支持「从相册」选择照片（此前只能拍照） | `record_form_modal.dart` 照片区新增“从相册”按钮，用 `file_picker`（`FileType.image`，多选）调用系统图片选择器，超 4 张时提示只取前 N 张，按“照片清晰度”压缩/原图保存，照片来源记为 `album`（PC 照片索引/服务端显示“相册”）；空态提示同步更新 | `flutter analyze` 0 issues、`flutter test` 7/7；真机待 v2.0.5 验证 |
+| 整改（口径）：标准台账报表导出此前被服务端单页 1000 条上限截断（`Query` 单页），而故障模板用 `QueryAll` 取全 | `ReportService.GenerateExcel` 改用 `QueryAll(filter)`；`ReportServiceTests` 新增「`page_size=1` 仍导出全部记录」用例 | 112/112 通过 |
+| 整改（口径）：标准报表按历史快照名分组，线体改名后同一条线在概览/线体汇总被拆成两行（开发文档 §17.B「线体统计以记录当前线体 ID 为准」；故障模板已按线体 ID 归并）；线体汇总“工位数”取自主数据 stations 表（工位已改自由文本，与实际记录无关） | 标准报表概览按线体统计、线体汇总、问题明细、交接-未关闭、照片索引统一按线体 ID 归并并显示当前主数据线体名（主数据已删除才回退快照）；“工位数”改为本期记录涉及的不同工位名称数；`ReportServiceTests` 新增改名归并 + 工位数用例 | 112/112 通过 |
+| 整改（口径）：PC 台账/抽屉/打印/报表页显示历史快照名（`下铺线`），与手机端/主数据当前名（`下部线`）不一致；报表页概览只统计台账单页 500 条 | 记录接口（Query/LoadRow）新增当前主数据名称 `lineName`/`stationName`（快照字段保留为历史字段）；Web 台账、抽屉、编辑弹窗、重新归类、打印、照片标题、导出弹窗统一显示当前名称；报表页自行按 1000 条/页取全后统计（不再使用台账单页数据）；线体汇总按 `lineId` 归并；`RecordsServiceTests` 新增改名后返回新名用例 + Web 构建 | 112/112 通过；Web 构建通过 |
+| 整改（口径）：探针“今日新增”实为业务日期=今天的记录数、“最近上传”实为各设备最近一次认证通信（`devices.last_seen_at`） | 标签改为“今日记录（业务日期）”“最近设备通信”；USER_GUIDE/DEPLOYMENT 同步说明口径 | Web 构建通过；代码核对 |
+| 文档口径/过时内容清理：mobile/README 字段规则（仅问题+开始时间必填、工位选填）与签名说明过期；AGENTS 目录清单缺项；BUILD_AND_RELEASE / DEPLOYMENT / README / TEST_REPORT “当前版本”与用例数过期；THIRD_PARTY 版本日期过期、file_picker 用途；smoke.ps1 注释过期 | 逐项按代码与锁文件核对并更新（版本 `v2.0.5`、服务端用例 112→133、AGENTS 补 `lineName`/`stationName` 名称与统计口径约定） | 与 `git tag` / GitHub Release `v2.0.5` / 锁文件 / 测试输出核对一致 |
+| 修复：分发 exe 在新主机不会主动放行 Windows 防火墙端口（手机连不上）；「检测端口 / 防火墙」此前只测本机 `127.0.0.1:17861` 监听（且误报成功），不检查防火墙 → UI 返回“正常”但实际 17860 未放行 | 新增 `server/Infrastructure/FirewallService.cs`：COM `HNetCfg.FwPolicy2` 读取当前网络配置下有效启用的入站允许规则（TCP/任意协议、端口匹配或任意、未限定程序或本程序、远程任意/本地子网；排除应用容器 `LocalAppPackageId` 与限定用户规则），20 秒缓存；启动时自动检测并添加规则 `ProblemLedger LAN 17860`（管理员直接 `netsh advfirewall firewall add rule ... profile=any`，非管理员 `Verb=runas` 弹一次 UAC）；`/api/admin/probe/port-check` 改为真实「TCP 监听表 + 防火墙放行」检测（`ok=监听&&放行`），新增 `/api/admin/probe/firewall-allow` 一键放行，探针带 `lan_firewall_allowed/lan_firewall_detail/lan_firewall_profiles`；PC 探针未放行时显示黄色提示，点“检测端口 / 防火墙”弹窗显示明细并可“自动放行端口（需管理员授权）” | `FirewallServiceTests` 21 例（133/133 通过）；本机调试实例实测：规则缺失时启动自动执行放行（本机 UAC 设为自动提权，实测添加成功并可复查命中 `ProblemLedger LAN 17860`）；有规则时 `/api/admin/probe`、`port-check` 返回 `lan_firewall_allowed=true`、`matched_rules=["ProblemLedger LAN 17860"]`、`ok=true`；早期一次验证中 `ok=false` + `firewall_allows=false` + `summary` 指明“当前网络：公用、未放行”且启动日志打印 `[防火墙] ... 未放行，尝试自动放行`；Web 构建通过。**正常 UAC 提权（点“是”）与新主机首次安装待现场验证** |
 
 ---
 
@@ -114,7 +121,7 @@
 | 6 | 中断恢复（上传中断不丢数据、无脏记录） | 部分验证 | 本地队列 + 幂等 + 乐观锁机制；待真机断网/杀进程实测 |
 | 7 | 版本冲突（比较并选择，不丢服务端版本） | 部分验证 | 冒烟：409 + 差异数据；手机端差异对比 UI 已实现，待真机操作验证 |
 | 8 | 班次跨零点（23:50/00:10、白班前 1 分钟、报表一致） | 自动化通过 | `ShiftRulesTests` 8 个边界点 + 示例用例 + 生效日期；`TimeUtilTests`；手机预览 `util_test.dart` |
-| 9 | 报表核对（筛选、条数、未关闭数、照片索引） | 部分验证 | 冒烟生成 xlsx 成功；`line-summary/待关闭/照片索引` 表结构已核对（样例报表 `test-report.xlsx`）；条数比对需现场数据 |
+| 9 | 报表核对（筛选、条数、未关闭数、照片索引） | 部分验证 | 冒烟生成 xlsx 成功；`line-summary/待关闭/照片索引` 表结构已核对（样例报表 `test-report.xlsx`）；标准报表新增单测覆盖全量导出（不受分页截断）、按当前线体名归并、工位数口径，报表页改为按全量筛选结果统计；条数比对需现场数据 |
 | 10 | 人工编辑（改/补照片/软删/恢复/审计/冲突提示） | 部分验证 | 冒烟覆盖编辑、软删、恢复、审计存在；补照片与手机冲突提示待真机 |
 | 11 | 界面适配（1920×1080 居中、1366×768 可用） | 待现场验证 | 窄屏折叠逻辑已实现（`max-width:1500px` 收起左右栏为抽屉）；需在目标分辨率人工确认 |
 | 12 | 单 exe 部署（干净 Windows 无 .NET） | 部分验证 | 本次单文件发布 + 本机启动 + 探针/健康检查通过；干净机器验收待现场 |
@@ -129,7 +136,7 @@
 
 ## 5. 已知限制与未覆盖项
 
-1. **本机无 Android SDK**：APK 只能由 CI 构建。最新 CI 为 `v2.0.0`（资产已核对：APK 含 v1+v2+v3 签名、证书 `CN=ProblemLedger`）；真机安装曾在 v1.0.16（未配正式签名、卸载旧版后）一加 15T（ColorOS 17.0.2）验证成功，v2.0.0 真机安装/覆盖升级待现场确认。CI 自 v1.0.17 起改用固定正式签名（Secrets 已配置）→ 同证书版本可直接覆盖升级；本机仍未跑过真机功能/联动测试（配对、离线记录等仍需现场试点）。
+1. **本机无 Android SDK**：APK 只能由 CI 构建。最新 CI 为 `v2.0.5`（run `51884234565`，资产数量与 SHA256SUMS 已核对；签名配置与 v2.0.0 相同，v1+v2+v3 由 `build.gradle.kts` 强制、证书 `CN=ProblemLedger`）；真机安装曾在 v1.0.16（未配正式签名、卸载旧版后）一加 15T（ColorOS 17.0.2）验证成功，v2.0.0 起的固定正式签名包真机安装/覆盖升级待现场确认。CI 自 v1.0.17 起改用固定正式签名（Secrets 已配置）→ 同证书版本可直接覆盖升级；本机仍未跑过真机功能/联动测试（配对、离线记录等仍需现场试点）。
 2. **无真机/现场试点**：离线记录、相机权限、扫描失败提示、冲突 UI、分享面板、飞行模式导出等 14.2 中依赖设备与网络环境的用例需按 §14.3 现场试点执行。
 3. **AI 外部服务未实网调用**：超时/限流/无外网错误映射与结果校验逻辑已实现，但未连接真实服务商验证。
 4. **备份恢复演练未执行**：仅有 API/脚本与文档流程，未模拟数据库损坏恢复。
@@ -141,7 +148,7 @@
 
 ## 6. 结论
 
-- 服务端单元测试 84/84、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（7/7）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
+- 服务端单元测试 133/133、接口冒烟 `FAILURES: 0`、Web 构建、`flutter analyze`（0 issues）与 `flutter test`（7/7）全部通过；Release 编译 0 警告 0 错误；单文件 exe 可启动并服务。
 - 与自动化覆盖直接相关的验收用例（5、8）通过；核心逻辑（4、6、7、9、10、13、15）有部分验证；依赖真机/现场/外网的用例（1、2、3、11、12、14、16、17、18）列入现场试点清单，按 [DEPLOYMENT.md](DEPLOYMENT.md) 与开发文档 §14.3 执行后补充本报告。
 
 ---
@@ -149,7 +156,7 @@
 ## 7. 复现命令
 
 ```powershell
-# 全量本地验证（web 构建 + 84 项服务端单测 + flutter analyze/test）
+# 全量本地验证（web 构建 + 133 项服务端单测 + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 仅服务端单测 / 仅编译

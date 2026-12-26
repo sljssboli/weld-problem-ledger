@@ -1,7 +1,7 @@
 # 第三方依赖与许可证清单
 
 本工程分发三个产物：Windows 单 exe（`server/`，.NET 10）、内嵌 PC 前端（`web/`，React + AG Grid Community）、Android APK（`mobile/`，Flutter）。
-下表汇总各产物的直接依赖与传递依赖许可证，数据提取日期 **2026-12-25**（对应版本 `v2.0.0`）。
+下表汇总各产物的直接依赖与传递依赖许可证，数据提取日期 **2026-12-26**（对应版本 `v2.0.6`；已与 `web/package-lock.json`、`mobile/pubspec.lock` 核对一致）。
 
 > 说明：
 > - 版本以锁文件解析的实际安装版本为准（`web/package-lock.json`、`mobile/pubspec.lock`、`server/obj/project.assets.json`）。
@@ -92,7 +92,7 @@
 | excel | 4.0.6 | MIT | 生成本地导出 `台账.xlsx` |
 | archive | 3.6.1 | MIT | 生成导出 zip |
 | share_plus | 11.1.0 | BSD-3-Clause | 系统分享面板（分享卡片/zip） |
-| file_picker | 10.3.10 | MIT | 保存导出文件（SAF） |
+| file_picker | 10.3.10 | MIT | 保存导出文件（SAF）、从相册选择照片（系统图片选择器） |
 | cupertino_icons | 1.0.9 | MIT | 图标字体 |
 | crypto | 3.0.8 | BSD-3-Clause | SHA-256 照片哈希 |
 | image | 4.3.0 | MIT | 照片压缩/EXIF |

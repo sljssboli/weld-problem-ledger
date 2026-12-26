@@ -109,7 +109,7 @@ public static class FaultReportExcel
             ws.Cell(row, 1).FormulaA1 = "ROW()-2";
             if (i >= records.Count) continue;
             var r = records[i];
-            SetText(ws.Cell(row, 2), r.StationNameSnapshot ?? r.StationId);
+            SetText(ws.Cell(row, 2), string.IsNullOrWhiteSpace(r.StationName) ? (r.StationNameSnapshot ?? r.StationId) : r.StationName);
             SetText(ws.Cell(row, 3), r.Problem);
             SetText(ws.Cell(row, 4), r.Resolution);
             SetText(ws.Cell(row, 5), r.Analysis);

@@ -3,7 +3,7 @@
 面向现场部署与运维人员：首次安装、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移与故障排查。
 构建、打包、发版流程见 [BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)；日常操作见 [USER_GUIDE.md](USER_GUIDE.md)。
 
-当前版本：`v2.0.0`（本手册随版本发布同步更新）。
+当前版本：`v2.0.6`（本手册随版本发布同步更新）。
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```powershell
 Get-FileHash .\ProblemLedger-win-x64.exe -Algorithm SHA256
-Get-FileHash .\ProblemLedger-android-v2.0.0.apk -Algorithm SHA256
+Get-FileHash .\ProblemLedger-android-v2.0.6.apk -Algorithm SHA256
 # 与 Release 页的 SHA256SUMS-*.txt 内容比对
 ```
 
@@ -54,26 +54,29 @@ Get-FileHash .\ProblemLedger-android-v2.0.0.apk -Algorithm SHA256
    - 创建数据目录（默认 exe 同目录 `data\`，不可写时回退 `%LOCALAPPDATA%\ProblemLedger\data`）；
    - 建库并迁移到当前 schema（SQLite WAL，`data\ledger.db`）；
    - 生成自签 HTTPS 证书（`data\certs\server.pfx` 与指纹 `fingerprint.txt`）；
-   - 写入默认主数据：4 条线体（机舱线 / 后地板线 / 下部线 / 主线）、班次（白班 08:00–20:00、夜班 20:00–次日 08:00）、班次规则「默认两班制」（2020-01-01 起生效）、问题归属 7 项（机械故障 / 电气故障 / 机器人故障 / 板件原因 / 人为故障 / 吃饭+休息 / 其他，取自《故障记录汇报表》模板的故障分类）。
+   - 写入默认主数据：4 条线体（机舱线 / 后地板线 / 下部线 / 主线）、班次（白班 08:00–20:00、夜班 20:00–次日 08:00）、班次规则「默认两班制」（2020-01-01 起生效）、问题归属 7 项（机械故障 / 电气故障 / 机器人故障 / 板件原因 / 人为故障 / 吃饭+休息 / 其他，取自《故障记录汇报表》模板的故障分类）；
+   - 自动检测并尝试放行 Windows 防火墙入站 TCP 17860（规则 `ProblemLedger LAN 17860`，TCP 入站允许、域/专用/公用网络）：以管理员身份运行时直接添加；普通权限运行时会弹出一次 **UAC 授权**窗口，点“是”即可；取消不影响服务启动，可在探针面板“检测端口 / 防火墙”里自动放行（见 §2.2）。
 5. 后续启动不再弹浏览器：双击托盘图标、左键单击托盘图标或右键“打开本机工作台”打开工作台；右键“退出服务（关闭进程）”停止服务端。
 
 ### 2.2 放行 Windows 防火墙
 
-以管理员身份打开 PowerShell：
+服务端启动时会**自动检测并尝试添加入站放行规则** `ProblemLedger LAN 17860`（TCP 入站允许，域/专用/公用网络）：以管理员身份运行时直接添加；普通权限启动时会弹出一次 UAC 授权，点“是”即可。启动日志 `data\logs\server.log` 会记录 `[防火墙] ...`；PC 工作台探针面板“检测端口 / 防火墙”会显示真实的**端口监听 + 防火墙放行**状态，未放行时可点“自动放行端口（需管理员授权）”。
+
+自动放行未成功（取消了 UAC、被组策略或第三方防火墙接管）时，以管理员身份打开 PowerShell 手动放行：
 
 ```powershell
-# 确认当前网络是“专用网络”（Public 网络默认会被手机侧防火墙规则挡住）
+# 确认当前网络类别
 Get-NetConnectionProfile
 
-# 放行局域网 HTTPS 17860（专用网络）
-New-NetFirewallRule -DisplayName "ProblemLedger LAN 17860" -Direction Inbound -Protocol TCP -LocalPort 17860 -Action Allow -Profile Private
+# 放行局域网 HTTPS 17860（与自动规则一致：域/专用/公用网络）
+New-NetFirewallRule -DisplayName "ProblemLedger LAN 17860" -Direction Inbound -Protocol TCP -LocalPort 17860 -Action Allow -Profile Any
 
 # 查看已建规则
 Get-NetFirewallRule -DisplayName "ProblemLedger*" | Format-Table DisplayName,Enabled,Direction,Profile
 ```
 
-- 如果服务端电脑加入域/工作在“域网络”，把 `-Profile Private` 换成 `-Profile Private,Domain`（或 `-Profile Any`）。
-- **不要**把 `17861` 放行到局域网：它只应监听 `127.0.0.1`。
+- 只放行局域网 HTTPS 端口 `17860`；**不要**把 `17861` 放行到局域网：它只应监听 `127.0.0.1`。
+- 如不希望公用网络也可访问，可把服务器网络设为“专用网络”，再把该规则 `Profile` 收窄为 `Private,Domain`（`Set-NetFirewallRule -DisplayName "ProblemLedger LAN 17860" -Profile Private,Domain`）。
 
 ### 2.3 确认服务地址
 
@@ -82,7 +85,7 @@ PC 工作台右侧**服务器探针**面板会显示：
 - 服务状态 / 版本 / 服务名称 / 运行时长；
 - 局域网 IP 列表与监听端口（`17860（HTTPS）/ 17861（本机）`）；
 - 证书指纹短码（8 位十六进制）——手机配对时要核对；
-- 数据目录剩余空间、记录总数、今日新增、最近上传；
+- 数据目录剩余空间、记录总数、今日记录（按业务日期 = 今天，不含软删除）、最近设备通信时间（各设备最近一次认证通信）；
 - 已配对设备列表与最近通信时间。
 
 手机访问地址：`https://<探针面板显示的局域网 IP>:17860`（自签证书，不使用浏览器直接打开，由 APP 固定证书指纹）。
@@ -98,6 +101,7 @@ PC 工作台右侧**服务器探针**面板会显示：
 
 ### 2.5 验收自检
 
+- [ ] PC 探针“检测端口 / 防火墙”：局域网端口 17860 正在监听、Windows 防火墙已放行；
 - [ ] 手机“服务器”页 → “检查服务器状态（手动）”：提示“服务器在线，主数据版本 vN，服务器时间 …”；
 - [ ] PC 探针“已配对设备”出现该手机，状态为“近期通信”；
 - [ ] 手机新增 1 条测试记录 → “提交上传” → “服务器”页“上传待传记录”成功；
@@ -189,7 +193,7 @@ Get-Content 'D:\ProblemLedger\data\logs\server.log' -Tail 3 -Encoding UTF8
    ```
    期望：17860 监听 `0.0.0.0`/`::`，17861 只监听 `127.0.0.1`。
 2. **网络类别是专用网络**：`Get-NetConnectionProfile` 的 `NetworkCategory` 应为 `Private`（公用网络请管理员改为专用：`Set-NetConnectionProfile -InterfaceAlias 'WLAN' -NetworkCategory Private`）。
-3. **防火墙规则存在**：见 §2.2；可用 `Test-NetConnection <服务器IP> -Port 17860` 在同一网段的另一台电脑上验证 TCP 可达性（`TcpTestSucceeded : True`）。
+3. **防火墙已放行**：工作台探针“检测端口 / 防火墙”应显示“已放行”（或 `Get-NetFirewallRule -DisplayName "ProblemLedger LAN 17860"` 规则存在且 `Enabled=True`，见 §2.2）；再用 `Test-NetConnection <服务器IP> -Port 17860` 在同一网段的另一台电脑上验证 TCP 可达性（`TcpTestSucceeded : True`）。
 4. **手机与服务器同网段**：手机“服务器”页会显示手机 IP 与前缀；探针面板列出全部局域网 IP，选与手机同网段的那个。
 5. **AP 未开启客户端隔离**、不是访客网络、未跨 VLAN；建议关闭手机 VPN（APP 检测到 VPN 会提示）。
 6. **服务器不休眠、IP 不漂移**：电源选项“从不睡眠”，路由器做 DHCP 保留。
@@ -327,6 +331,7 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
 ## 9. 安全加固清单
 
 - 管理端只监听 `127.0.0.1:17861`；局域网只暴露 `17860`（HTTPS 自签证书 + 手机端指纹固定）。服务端对 `/api/admin/*` 强制校验来源 IP，非回环来源（含经 `17860` 访问）一律返回 `403 FORBIDDEN`。
+- Windows 防火墙只放行入站 TCP `17860`（自动规则 `ProblemLedger LAN 17860`）；不要放行 17861。
 - 管理员密码 ≥ 8 位，PBKDF2-SHA256 120,000 次迭代存储；登录后为 HttpOnly + SameSite=Strict 会话 Cookie，写操作校验 `X-CSRF-Token` 与 `Origin`；不提供在线找回（仅 §3.3 本机重置）。
 - 手机端设备令牌保存在系统安全存储（`flutter_secure_storage`）；丢失手机请在 PC 探针/设备列表“撤销”，该令牌立即失效（写审计）。
 - 手机端证书固定：探针响应声明的指纹必须与 TLS 握手实际证书一致才会被列为候选；配对请求与后续全部接口都固定到该指纹，指纹不一致直接拒绝连接（`CERT_CHANGED`）。配对界面显示的指纹短码应与 PC 探针面板核对。
@@ -346,7 +351,8 @@ Get-ChildItem 'E:\ProblemLedgerBackup' -Directory |
 | 浏览器打不开 `127.0.0.1:17861` | 服务未启动或已退出：看 `Get-Process ProblemLedger` 与日志；端口被占时退出码 4，释放 17860/17861 |
 | 启动后立即退出 | 查看 `data\logs\server.log` 末尾；退出码 2/3/4 分别对应数据目录/数据库/端口问题 |
 | `publish\data` 下无数据 / 数据写到别处 | exe 同目录不可写（如放在 `Program Files`）会回退到 `%LOCALAPPDATA%\ProblemLedger\data`；用 `--data-dir` 固定位置 |
-| 手机扫描不到服务端 | 按 §4 逐项检查：防火墙 17860、专用网络、同网段、AP 客户端隔离、服务是否在运行；手机端“扫描完成”对话框会列出扫描范围与耗时；用“手动兜底”输入 IP 应急 |
+| 手机扫描不到服务端 | 按 §4 逐项检查：防火墙 17860、专用网络、同网段、AP 客户端隔离、服务是否在运行；先看探针面板是否提示“Windows 防火墙尚未放行入站 TCP 17860”或点“检测端口 / 防火墙”看真实状态并“自动放行端口”；手机端“扫描完成”对话框会列出扫描范围与耗时；用“手动兜底”输入 IP 应急 |
+| 探针提示“Windows 防火墙尚未放行入站 TCP 17860” / 端口检测 `ok=false` | 启动时自动放行被取消或规则被删除/禁用：在弹窗点“自动放行端口（需管理员授权）”并在本机 UAC 点“是”；或按 §2.2 手动放行。若复查仍无效，多为组策略/第三方防火墙接管，需联系 IT；`is_admin=false` 表示当前进程非管理员，自动放行一定会弹 UAC |
 | 配对码无效 / 过期 / 尝试过多 | 配对码 6 位、5 分钟有效、一次性、最多 5 次尝试；在 PC 端重新“生成配对码” |
 | 手机提示证书变化 / 连接被拒 | `data\certs` 被删或更换机器后重新生成了证书：重新“查找服务器”并输入新配对码。迁移时连同 `certs\` 一起复制可避免 |
 | 上传提示版本冲突 | 手机和 PC 从同一版本分别修改：手机端“查看差异 / 处理冲突”选择“保留手机版本/采用服务端版本/稍后处理”（不会静默覆盖） |

@@ -31,6 +31,8 @@ export type RecordRow = {
   stationId: string;
   lineNameSnapshot: string | null;
   stationNameSnapshot: string | null;
+  lineName: string | null;
+  stationName: string | null;
   ownershipId: string;
   ownershipName: string | null;
   problem: string;
@@ -86,6 +88,9 @@ export type ProbeInfo = {
   data_dir_changeable: boolean;
   disk_free_bytes: number;
   disk_warn: boolean;
+  lan_firewall_allowed: boolean;
+  lan_firewall_detail: string;
+  lan_firewall_profiles: string;
   total_records: number;
   today_records: number;
   last_upload_at: string | null;

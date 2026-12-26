@@ -7,9 +7,9 @@
 
 | 位置 | 内容 |
 |---|---|
-| `server/` | 服务端：`Program.cs`（WinExe 托盘入口 + 命令行开关）、`TrayApp.cs`（托盘图标/菜单）、`WebServerHost.cs`（Kestrel：HTTPS `0.0.0.0:17860` + HTTP `127.0.0.1:17861`）、`Api/ApiEndpoints.cs`（`/api/v1` 手机端 + `/api/admin` PC 端）、`Domain/`（校验、班次规则、模型、错误码、`AppInfo.cs` 版本）、`Infrastructure/`（SQLite 迁移、存储、证书、网络）、`Services/`（设备/记录/主数据/报表/AI/会话/设置/审计） |
+| `server/` | 服务端：`Program.cs`（WinExe 托盘入口 + 命令行开关）、`TrayApp.cs`（托盘图标/菜单）、`WebServerHost.cs`（Kestrel：HTTPS `0.0.0.0:17860` + HTTP `127.0.0.1:17861`）、`Api/ApiEndpoints.cs`（`/api/v1` 手机端 + `/api/admin` PC 端）、`Domain/`（校验、班次规则、模型、错误码、`AppInfo.cs` 版本、`VersionCompare.cs`）、`Infrastructure/`（SQLite 迁移、存储、证书、网络、`FirewallService.cs` 防火墙检测/自动放行）、`Services/`（设备/记录/主数据/报表与 `FaultReportExcel.cs` 故障模板/更新检查 `UpdateService.cs`/AI/会话/设置/审计/数据目录） |
 | `web/` | PC 工作台：`src/api.ts`（fetch 封装、CSRF、错误解析）、`src/components/Workbench.tsx`（Ribbon/AG Grid/详情抽屉/探针/报表/AI/审计/配对/主数据）、`RecordDrawer.tsx`、`RecordEditorModal.tsx`、`MasterDataModal.tsx`、`RecordsExport.tsx`、`ReclassifyModal.tsx` |
-| `mobile/` | Flutter APP：`lib/main.dart`（RootShell 三 Tab）、`lib/screens/`（记录列表/表单/服务器/设置）、`lib/services/`（`api_client.dart` 证书固定与令牌、`upload_service.dart` 上传/冲突、`scan_service.dart` 局域网扫描找回、`photo_service.dart`、`local_export_service.dart`、`card_renderer.dart`）、`lib/data/`（sqflite、`config_repository.dart`、`master_cache.dart`）、`lib/models/` |
+| `mobile/` | Flutter APP：`lib/main.dart`（RootShell 三 Tab + 更新提示定时器）、`lib/screens/`（记录列表/表单/服务器/设置）、`lib/services/`（`api_client.dart` 证书固定与令牌、`upload_service.dart` 上传/冲突、`scan_service.dart` 局域网扫描找回、`photo_service.dart` 拍照/相册压缩、`local_export_service.dart`、`card_renderer.dart`、`app_update_service.dart` 更新检查、`network_info.dart`）、`lib/data/`（sqflite、`config_repository.dart`、`master_cache.dart`、`preview_bus.dart` 主数据版本核对）、`lib/models/`（`models.dart` 状态与保存规则、`util.dart` 班次预览）、`lib/widgets/more_actions.dart`（本地导出/分享卡片） |
 | `scripts/` | `release.ps1`（升版本+验证+提交+tag+推送，git 失败自动回退 REST API）、`publish.ps1`（本地单 exe 发布）、`smoke.ps1`（接口冒烟，需全新数据目录） |
 | `contracts/openapi.json` | 接口契约概要（改接口时同步更新） |
 | `tests/ProblemLedger.Server.Tests` | 服务端单元测试（xUnit，`net10.0-windows`） |
@@ -25,8 +25,8 @@
 # 一键本地验证（web 构建 + dotnet test + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
-# 发布新版本（改 3 处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.0 -Push
+# 发布新版本（同步四处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.6 -Push
 
 # 只发布本地 Windows 单 exe（publish\ProblemLedger.exe）
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1
@@ -56,12 +56,15 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 - **问题归属**（`ownership_id`）：选项来自主数据 `ownership_options`（PC 端“主数据配置”维护）；手机端/PC 端表单在已配置选项时为必选；记录接口返回 `ownershipId` / `ownershipName`。**历史兼容**：记录原有的归属选项被停用/删除、或历史记录本身无归属时，编辑其他字段（如改状态）不得被归属校验拦截——服务端对“与库中现值相同的 `ownership_id`/`line_id`”跳过启用校验并保留原值与快照，前端仅在“清空已有归属”或新建记录时强制选择。
 - **主数据**：线体 / 工位（历史兼容）/ 班次 / 班次规则 / 问题归属；`config_version` 递增后手机端 presence/上传时自动重新 `bootstrap`。`/api/v1/bootstrap` 与 `/api/v1/*` JSON 统一 **snake_case**（`ApiEndpoints.JsonOpts` 为 SnakeCaseLower+大小写不敏感读取），mobile 侧有 `normalizeMasterData` 兜底。
 - **时间与班次**：`occurred_start` 由服务端按 `shift_rule_sets`（按生效日期匹配、覆盖 24h、不重叠）计算 `business_date`/`shift`；跨零点后半段归前一天。
-- **同步模型**：照片先 `PUT /api/v1/photos/{sha256}`（内容寻址幂等），再 `POST /api/v1/records`（`expected_version` 乐观锁 + `Idempotency-Key`；冲突返回 409 `VERSION_CONFLICT`）。手机端联网动作全部由用户点击触发，无后台自动同步。
+- **同步模型**：照片先 `PUT /api/v1/photos/{sha256}`（内容寻址幂等），再 `POST /api/v1/records`（`expected_version` 乐观锁 + `Idempotency-Key`；冲突返回 409 `VERSION_CONFLICT`）。手机端联网动作全部由用户点击触发，无后台自动同步。照片来源：`camera`（拍照）/`album`（相册，走系统图片选择器，工具 `file_picker`）。
+- **更新提示**：服务端启动及每 6 小时访问 GitHub Releases 缓存最新正式版；PC 工作台横幅/“检查更新”与手机端 `/api/v1/app-update` 展示 `release_notes`（发版 `-Notes` 写入 Release 正文）；离线/超时静默失败；`settings` 表 `update_enabled=0` 可关闭。手机端仅更新检查这一项联网会随启动/定时器自动发起。
+- **Windows 防火墙**：服务端启动时自动检测入站 TCP `lan_port`（默认 17860），缺失时自动添加规则 `ProblemLedger LAN {port}`（`dir=in action=allow protocol=TCP localport={port} profile=any enable=yes`）——管理员进程直接执行 `netsh advfirewall firewall add rule ...`，非管理员弹一次 UAC（`Verb=runas`）授权，取消则跳过不影响启动。状态用 COM `HNetCfg.FwPolicy2` 实测当前网络配置下有效、启用的入站允许规则（仅 TCP/任意协议、端口匹配或任意、未限定程序或限定为本 exe、远程地址为任意/本地子网；排除仅限应用容器 `LocalAppPackageId` 或指定用户的规则），结果缓存 20 秒。`POST /api/admin/probe/port-check` 返回真实监听（读系统 TCP 监听表）与防火墙放行状态（`ok = 监听 && 放行`）；`POST /api/admin/probe/firewall-allow` 一键放行；`/api/admin/probe` 带 `lan_firewall_allowed/lan_firewall_detail/lan_firewall_profiles`，未放行时探针面板显示黄色提示。
 - **安全**：管理员单密码（PBKDF2 120k）+ HttpOnly/SameSite=Strict Cookie + `X-CSRF-Token`；`/api/admin/*` 仅允许回环来源（`NetworkUtil.IsLoopback`，局域网访问返回 403）；手机端自签证书指纹固定（探针响应指纹须与握手证书一致，配对请求即固定指纹）；AI Key 用 DPAPI 加密只写不读（接口只返回固定掩码）；所有删除为软删除并写审计。**不要把管理员密码、令牌、keystore 等敏感信息写入仓库或文档。**
 - **更新记录的字段语义**：`line_id` / `ownership_id` 为 `null`（请求未提供）时保留原值，`""` 为显式清空；`analysis` / `resolution` 为 `null` 时保留原值。手机端与 PC 端表单都会显式发送全部字段，仅做部分更新的调用方据此避免误清空。
 - **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>` / `--reset-password [新密码]`（本机离线重置管理员密码：退出码 0 成功 / 5 服务仍在运行 / 6 新密码不足 8 位）；单实例互斥（重复启动只打开工作台）。
 - **数据目录**：解析优先级 `--data-dir` 参数 > `PROBLEMLEDGER_DATA_DIR` 环境变量 > `%LOCALAPPDATA%\ProblemLedger\data-dir.txt`（PC 工作台“数据目录”标签/探针面板保存；`DataDirConfig`/`DataDirService`，可迁移复制 ledger.db+photos+certs，重启后生效）> 默认 exe 同目录 `data\`。参数/环境变量指定时界面只读。数据库落盘：每个连接 `synchronous=FULL` + `wal_autocheckpoint=100`，每 5 分钟与退出时 `wal_checkpoint(TRUNCATE)`。
 - **前端/手机显示**：线体/工位/问题归属在列表与卡片中使用名称（来自主数据缓存），不要直接显示 ID；时间选择器需要 `flutter_localizations` 的 zh_CN delegates（`MaterialApp` 已配置）。
+- **名称与统计口径**：记录接口返回 `lineName`/`stationName`（当前主数据名称，主数据行不存在时回退快照/ID）与历史快照 `lineNameSnapshot`/`stationNameSnapshot`；PC 台账/抽屉/打印/报表页与两种 Excel 模板统一显示当前名称，并按线体 ID 归并统计（线体改名后历史记录不再按旧快照名分列）。标准报表导出与故障模板导出均为筛选条件下全量记录（`QueryAll` 分页取全，不受台账单页 500 条或服务端单页 1000 条限制）；线体汇总“工位数”= 本期记录涉及的不同工位名称数。报表页（PC）自行按页取全后统计，不用台账页单页数据。
 
 ## 提交与仓库惯例
 

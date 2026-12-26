@@ -437,6 +437,7 @@ public static class ApiEndpoints
             var devicesList = devices.List();
             var now = DateTimeOffset.UtcNow;
             var cert = certs.GetOrCreate();
+            var fw = FirewallService.Check(settings.LanPort);
 
             return Results.Json(new
             {
@@ -453,6 +454,9 @@ public static class ApiEndpoints
                 data_dir_changeable = dataDirInfo.Source is not ("arg" or "env"),
                 disk_free_bytes = freeBytes,
                 disk_warn = freeBytes < 5L * 1024 * 1024 * 1024,
+                lan_firewall_allowed = fw.Allows,
+                lan_firewall_detail = fw.Detail,
+                lan_firewall_profiles = fw.CurrentProfiles,
                 total_records = totalRecords,
                 today_records = todayRecords,
                 last_upload_at = lastUpload,
@@ -479,28 +483,23 @@ public static class ApiEndpoints
         app.MapPost("/api/admin/probe/port-check", (HttpContext ctx, SessionService sessions, SettingsService settings) =>
         {
             RequireAdmin(ctx, sessions, requireCsrf: true);
+            var status = FirewallService.Check(settings.LanPort, useCache: false);
+            return Results.Json(BuildPortCheckDto(status, settings.LocalPort));
+        });
+
+        // 自动放行局域网端口：管理员进程直接执行 netsh；非管理员弹出 UAC 授权（在服务端本机桌面确认）
+        app.MapPost("/api/admin/probe/firewall-allow", async (HttpContext ctx, SessionService sessions, SettingsService settings) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
             var port = settings.LanPort;
-            var listening = true;
-            try
-            {
-                using var tcp = new System.Net.Sockets.TcpClient();
-                var task = tcp.ConnectAsync("127.0.0.1", settings.LocalPort);
-                listening = task.Wait(1000) && tcp.Connected;
-            }
-            catch { listening = false; }
+            var fix = await Task.Run(() => FirewallService.EnsureRule(port, promptElevation: true));
             return Results.Json(new
             {
-                ok = listening,
-                lan_port = port,
-                local_port = settings.LocalPort,
-                listens_all = true,
-                tips = new[]
-                {
-                    "若手机扫描不到服务端，请在 Windows 防火墙允许“专用网络”入站 TCP " + port,
-                    "确认服务端电脑网络为“专用网络”，不要设为“公用网络”",
-                    "检查 WiFi AP 是否开启客户端隔离，手机与服务器是否在同一网段",
-                    "手机与电脑时间尽量保持一致，否则发生时间与班次预览可能偏差"
-                }
+                ok = fix.Ok,
+                changed = fix.Changed,
+                cancelled = fix.Cancelled,
+                message = fix.Message,
+                check = BuildPortCheckDto(fix.Status, settings.LocalPort)
             });
         });
 
@@ -711,6 +710,32 @@ public static class ApiEndpoints
         enabled = s.Enabled,
         repo = s.Repo
     };
+
+    private static object BuildPortCheckDto(FirewallStatus fw, int localPort)
+    {
+        var tips = new List<string>();
+        if (!fw.Listening)
+            tips.Add($"本机局域网端口 {fw.Port} 未在监听：服务可能未启动或端口被占用（查看 data\\logs\\server.log）");
+        if (fw.Listening && fw.FirewallEnabled && !fw.Allows)
+            tips.Add($"Windows 防火墙尚未放行入站 TCP {fw.Port}（当前网络：{fw.CurrentProfiles}）——点击“自动放行端口”，或以管理员身份执行：netsh advfirewall firewall add rule name=\"{FirewallService.RuleName(fw.Port)}\" dir=in action=allow protocol=TCP localport={fw.Port} profile=any enable=yes");
+        tips.Add("若手机扫描不到服务端：确认手机与服务器在同一局域网/网段、AP 未开启客户端隔离；建议把服务器网络设为“专用网络”");
+        tips.Add("手机与电脑时间尽量保持一致，否则发生时间与班次预览可能偏差");
+        return new
+        {
+            ok = fw.Listening && fw.Allows,
+            lan_port = fw.Port,
+            local_port = localPort,
+            listening = fw.Listening,
+            firewall_enabled = fw.FirewallEnabled,
+            firewall_allows = fw.Allows,
+            current_profiles = fw.CurrentProfiles,
+            matched_rules = fw.MatchedRules,
+            is_admin = fw.IsAdmin,
+            summary = (fw.Listening ? "" : $"局域网端口 {fw.Port} 未在监听。") + fw.Detail,
+            detail = fw.Detail,
+            tips
+        };
+    }
 
     /// <summary>在服务端 PC 上弹出系统“选择文件夹”对话框，返回用户选择的目录（取消/无桌面会话返回 null）。</summary>
     private static string? PickFolder(string? initialDir)

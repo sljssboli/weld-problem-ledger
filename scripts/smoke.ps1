@@ -148,13 +148,16 @@ $msg2.Headers.Add("Idempotency-Key", "test-$recordId-v1")
 $recResp2 = $client.SendAsync($msg2).Result
 Assert ($recResp2.IsSuccessStatusCode -and (($recResp2.Content.ReadAsStringAsync().Result | ConvertFrom-Json).version -eq 1)) "record idempotent replay"
 
-# validation: missing problem (only problem + start time are required now)
-$badBody = @{ id = [guid]::NewGuid().ToString(); expected_version = 0; occurred_start = $start; status = "open" } | ConvertTo-Json -Depth 5
+# validation: 工位（station_id）+ 问题描述（problem）+ 发生开始时间（occurred_start）均为必填
+$badBody = @{ id = [guid]::NewGuid().ToString(); expected_version = 0; status = "open" } | ConvertTo-Json -Depth 5
 $badMsg = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, "/api/v1/records")
 $badMsg.Content = [System.Net.Http.StringContent]::new($badBody, [System.Text.Encoding]::UTF8, "application/json")
 $badResp = $client.SendAsync($badMsg).Result
-Assert ([int]$badResp.StatusCode -eq 400) "validation requires problem"
-Write-Host "bad: $($badResp.Content.ReadAsStringAsync().Result)"
+$badText = $badResp.Content.ReadAsStringAsync().Result
+Write-Host "bad: $badText"
+$badJson = $badText | ConvertFrom-Json
+Assert ([int]$badResp.StatusCode -eq 400 -and $badJson.error.code -eq 'VALIDATION_ERROR') "validation returns 400 VALIDATION_ERROR"
+Assert ($badJson.error.details.station_id -and $badJson.error.details.problem -and $badJson.error.details.occurred_start) "validation reports station_id/problem/occurred_start field errors"
 
 # version conflict: update using other session (admin) then device stale
 $adminGet = (Invoke-WebRequest -Uri "$Base/api/admin/records/$recordId" -WebSession $session -UseBasicParsing).Content | ConvertFrom-Json

@@ -63,6 +63,10 @@ public class RecordRow
     public string StationId { get; set; } = "";
     public string? LineNameSnapshot { get; set; }
     public string? StationNameSnapshot { get; set; }
+    /// <summary>当前主数据线体名称（主数据行已不存在时回退历史快照/ID）；用于显示与报表统计归并。</summary>
+    public string? LineName { get; set; }
+    /// <summary>当前主数据工位名称（自由文本或主数据行已不存在时回退历史快照/ID）。</summary>
+    public string? StationName { get; set; }
     public string OwnershipId { get; set; } = "";
     public string? OwnershipName { get; set; }
     public string Problem { get; set; } = "";

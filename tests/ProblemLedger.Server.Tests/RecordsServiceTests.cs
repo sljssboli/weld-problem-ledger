@@ -84,6 +84,28 @@ public class RecordsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Query_ReturnsCurrentMasterLineAndStationName_WhileKeepingSnapshot()
+    {
+        var id = Guid.NewGuid().ToString();
+        var input = NewInput(id);
+        input.StationId = "station-main-03"; // 历史记录仍可能是工位主数据 ID
+        _records.SaveFromAdmin(input, "admin");
+
+        var master = new MasterDataService(_db);
+        var lines = master.GetLines(includeInactive: true);
+        lines.First(l => l.Id == "line-main").Name = "主线（改名）";
+        var stations = master.GetStations(includeInactive: true);
+        stations.First(s => s.Id == "station-main-03").Name = "主线-03（改名）";
+        master.SaveMasterData(new MasterDataInput { Lines = lines, Stations = stations }, "admin");
+
+        var row = _records.Query(new RecordFilter()).Items.Single(x => x.Id == id);
+        Assert.Equal("主线", row.LineNameSnapshot);
+        Assert.Equal("主线（改名）", row.LineName);
+        Assert.Equal("主线-03", row.StationNameSnapshot);
+        Assert.Equal("主线-03（改名）", row.StationName);
+    }
+
+    [Fact]
     public void Update_WithoutLineOwnershipAnalysis_KeepsExistingValues()
     {
         var id = Guid.NewGuid().ToString();

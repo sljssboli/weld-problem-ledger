@@ -139,6 +139,27 @@ public class Program
                 try { await Task.Delay(TimeSpan.FromHours(6), cleanupCts.Token); } catch { break; }
             }
         });
+        // 防火墙：新主机/规则缺失时主动放行局域网端口（管理员直接执行 netsh；非管理员弹一次 UAC 授权，取消则跳过并在工作台提示）
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var lanPort = host.ActualLanPort > 0 ? host.ActualLanPort : settings.LanPort;
+                var status = FirewallService.Check(lanPort);
+                if (status.Allows)
+                {
+                    Console.WriteLine($"[防火墙] {status.Detail}");
+                    return;
+                }
+                Console.WriteLine($"[防火墙] 入站 TCP {lanPort} 未放行（{status.Detail}），尝试自动放行…");
+                var fix = FirewallService.EnsureRule(lanPort, promptElevation: true);
+                Console.WriteLine($"[防火墙] {fix.Message}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[防火墙] 自动放行检查失败：" + ex.Message);
+            }
+        });
         _ = Task.Run(async () =>
         {
             var lastCleanup = DateTime.MinValue;

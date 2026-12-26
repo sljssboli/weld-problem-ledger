@@ -12,6 +12,7 @@ public class ReportServiceTests : IDisposable
     private readonly string _dataDir;
     private readonly Db _db;
     private readonly RecordsService _records;
+    private readonly MasterDataService _master;
     private readonly ReportService _reports;
 
     public ReportServiceTests()
@@ -24,9 +25,9 @@ public class ReportServiceTests : IDisposable
         var settings = new SettingsService(_db);
         settings.EnsureInitialized(_dataDir);
         var photos = new PhotoStore(paths);
-        var master = new MasterDataService(_db);
+        _master = new MasterDataService(_db);
         _records = new RecordsService(_db, photos, settings);
-        _reports = new ReportService(_records, master, settings);
+        _reports = new ReportService(_records, _master, settings);
     }
 
     public void Dispose()
@@ -58,6 +59,76 @@ public class ReportServiceTests : IDisposable
     {
         using var ms = new MemoryStream(content);
         return new XLWorkbook(ms);
+    }
+
+    [Fact]
+    public void GenerateExcel_ExportsAllMatchingRecords_NotTruncatedByFilterPaging()
+    {
+        Add("故障一", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
+        Add("故障二", "line-cabin", "机舱-01", "own-electrical", "2026-12-24T11:00:00+08:00", null, "open");
+        Add("故障三", "line-cabin", "机舱-02", "own-part", "2026-12-24T12:00:00+08:00", "2026-12-24T12:05:00+08:00");
+
+        // 调用方传入的分页参数（如 page_size=1 或 100000 被服务端上限截断）不得影响报表导出条数
+        var (content, fileName) = _reports.GenerateExcel(new RecordFilter { PageSize = 1, Page = 1 }, "admin", "日报");
+
+        Assert.StartsWith("焊装问题台账_", fileName);
+        using var wb = Load(content);
+        var overview = wb.Worksheet("概览");
+        Assert.Equal("记录总数", overview.Cell(11, 1).GetString());
+        Assert.Equal(3, overview.Cell(11, 2).GetValue<int>());
+        Assert.Equal(2, overview.Cell(12, 2).GetValue<int>());
+        Assert.Equal(1, overview.Cell(13, 2).GetValue<int>());
+        var detail = wb.Worksheet("问题明细");
+        Assert.Equal("故障一", detail.Cell(2, 8).GetString());
+        Assert.Equal("故障二", detail.Cell(3, 8).GetString());
+        Assert.Equal("故障三", detail.Cell(4, 8).GetString());
+        Assert.True(detail.Cell(5, 8).IsEmpty());
+        var open = wb.Worksheet("交接-未关闭");
+        Assert.Equal("故障二", open.Cell(2, 5).GetString());
+        Assert.True(open.Cell(3, 5).IsEmpty());
+    }
+
+    [Fact]
+    public void GenerateExcel_GroupsByCurrentLineName_AndCountsDistinctStationsInPeriod()
+    {
+        // 改名前的记录（快照保存当时的线体名）
+        Add("改名前问题", "line-underbody", "工位甲", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
+        var lines = _master.GetLines(includeInactive: true);
+        lines.First(l => l.Id == "line-underbody").Name = "下部线（新）";
+        _master.SaveMasterData(new MasterDataInput { Lines = lines }, "admin");
+        // 改名后的记录
+        Add("改名后问题", "line-underbody", "工位乙", "own-electrical", "2026-12-24T11:00:00+08:00", null, "open");
+        // 主线：主数据工位只有 2 个（主线-01/主线-03），但本期记录涉及 3 个不同自由文本工位
+        Add("主线问题", "line-main", "工位A", "own-human", "2026-12-24T12:00:00+08:00", null, "open");
+        Add("主线问题", "line-main", "工位B", "own-human", "2026-12-24T12:10:00+08:00", null, "open");
+        Add("主线问题", "line-main", "工位C", "own-human", "2026-12-24T12:20:00+08:00", null, "open");
+
+        var (content, _) = _reports.GenerateExcel(new RecordFilter(), "admin", "线体报表");
+
+        using var wb = Load(content);
+
+        // 概览按线体统计：同一条线（含改名前后的记录）只占一行，name 用当前主数据名
+        var overview = wb.Worksheet("概览");
+        var overviewLines = Enumerable.Range(1, 60).Where(r => overview.Cell(r, 1).GetString() == "下部线（新）").ToList();
+        Assert.Single(overviewLines);
+        Assert.Equal(2, overview.Cell(overviewLines[0], 2).GetValue<int>());
+        // 旧快照名（下部线）不再作为独立分组出现
+        Assert.DoesNotContain("下部线", Enumerable.Range(1, 60).Select(r => overview.Cell(r, 1).GetString()));
+
+        // 线体汇总：按当前线体归并；“工位数”= 本期记录涉及的不同工位名称数
+        var lineSheet = wb.Worksheet("线体汇总");
+        var underbodyRow = Enumerable.Range(2, 20).First(r => lineSheet.Cell(r, 1).GetString() == "下部线（新）");
+        Assert.Equal(2, lineSheet.Cell(underbodyRow, 2).GetValue<int>());
+        Assert.Equal(2, lineSheet.Cell(underbodyRow, 3).GetValue<int>());
+        var mainRow = Enumerable.Range(2, 20).First(r => lineSheet.Cell(r, 1).GetString() == "主线");
+        Assert.Equal(3, lineSheet.Cell(mainRow, 2).GetValue<int>());
+        Assert.Equal(3, lineSheet.Cell(mainRow, 3).GetValue<int>());
+
+        // 问题明细：历史快照旧名（下部线）不再出现，统一显示当前主数据名
+        var detail = wb.Worksheet("问题明细");
+        Assert.Equal("下部线（新）", detail.Cell(2, 3).GetString());
+        Assert.Equal("下部线（新）", detail.Cell(3, 3).GetString());
+        Assert.Equal("工位甲", detail.Cell(2, 4).GetString());
     }
 
     [Fact]

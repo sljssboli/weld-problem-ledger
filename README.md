@@ -1,4 +1,4 @@
-# 焊装现场问题台账系统 v2.0
+# 焊装现场问题台账系统 v2.0.6
 
 按《焊装现场问题台账系统_开发文档_v1.5》实现的完整工程：
 
@@ -6,7 +6,7 @@
 |---|---|
 | `server/` | ASP.NET Core (.NET 10) 服务端：HTTPS :17860（手机/局域网）、HTTP 127.0.0.1:17861（PC 本机工作台）、内嵌 React SPA、SQLite(WAL)、ClosedXML 报表、AI 代理、自签证书与指纹固定 |
 | `web/` | React + TypeScript + Vite + AG Grid Community 的 PC 台账工作台（Ribbon、冻结列、工作表标签、详情抽屉、探针面板、报表、AI、审计、主数据） |
-| `mobile/` | Flutter Android 离线 APP：SQLite 本地记录、相机拍照、离线导出 zip（台账.xlsx + 照片 + 说明）、1080×1920 分享卡片、手动扫描/配对/上传/冲突处理 |
+| `mobile/` | Flutter Android 离线 APP：SQLite 本地记录、相机拍照/从相册选图、离线导出 zip（台账.xlsx + 照片 + 说明）、1080×1920 分享卡片、手动扫描/配对/上传/冲突处理、版本更新提示 |
 | `contracts/openapi.json` | 接口契约概要 |
 | `scripts/smoke.ps1` | 接口冒烟测试（配对、照片幂等、版本冲突、字段校验、报表、软删除恢复、审计等） |
 | `scripts/publish.ps1` | 单 exe 发布脚本（win-x64 自包含） |
@@ -91,7 +91,9 @@ flutter build apk --release
 - 手机端任何联网动作由用户点击触发（查找服务器 / 检查服务器状态 / 上传待传记录），无后台扫描与自动同步。
 - 手机端离线导出 zip 与分享卡片（1080×1920，单次最多 5 张）不依赖服务器、不联网，只含本机记录。
 - PC 端台账导出支持两种模板：标准报表（概览/线体汇总/问题明细/交接-未关闭/照片索引）与「故障记录汇报表」模板（`POST /api/admin/reports` 传 `template=fault`，固定按业务日期/班次分页；`split_by_line=true` 时每条线体单独一个 Excel，多条线体打包为 zip）。
+- 名称与统计口径：记录返回当前主数据名称 `lineName`/`stationName`（主数据行已不存在时回退历史快照 `lineNameSnapshot`/`stationNameSnapshot`）；PC 台账、报表页、打印与 Excel 导出都显示当前名称，并按线体 ID 归并统计（线体改名后历史记录随新名称显示/统计，不再按旧快照名拆成两组）；标准报表导出为筛选条件下全量记录（不受台账单页 500 条、服务端单页 1000 条限制）；线体汇总“工位数”为本期记录涉及的不同工位名称数。
 - 更新提示（GitHub Releases）：服务端启动时及每 6 小时访问 `api.github.com/repos/sljssboli/weld-problem-ledger/releases/latest` 并缓存（6 小时节流，离线/超时静默失败，可用 settings `update_enabled=0` 关闭、`update_repo` 改仓库）；PC 工作台顶部横幅/“检查更新”展示改动说明与 exe 下载；手机端经 `/api/v1/app-update?current_version=...` 查询服务端缓存（手机无需外网），启动时及每 6 小时自动提示、设置页可手动检查，下载 APK 走系统浏览器（同签名覆盖安装）。发版时用 `release.ps1 -Notes` 写清改动，`Release body` 即更新提示内容。
 - AI 只在 PC 端人工确认后由服务端调用 OpenAI 兼容接口；Key 用 Windows DPAPI 加密，只写不读；结果带引用与校验，不自动写入台账。
 - 管理员单密码（PBKDF2 120k 次）+ HttpOnly/SameSite=Strict 会话 Cookie + CSRF 校验；`/api/admin/*` 仅允许本机回环来源（局域网访问返回 403）。
+- Windows 防火墙：服务端启动时自动检测入站 TCP 17860，缺失时自动添加放行规则 `ProblemLedger LAN 17860`（TCP 入站允许、域/专用/公用网络；管理员进程直接执行 netsh，非管理员弹一次 UAC 授权，取消可在 PC 探针“检测端口 / 防火墙”中点“自动放行端口”重试）；探针“检测端口 / 防火墙”返回真实监听状态与防火墙是否放行（不是只测本机端口），未放行时探针面板显示黄色提示。
 - 删除均为软删除并可恢复，修改/删除/重新归类/配对/主数据变更/AI 配置均写审计日志。

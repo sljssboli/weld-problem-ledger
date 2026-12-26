@@ -3,7 +3,7 @@
   发布辅助脚本：同步四处版本号 -> 本地验证 -> 提交 -> 打 tag -> 推送到 GitHub（git push 失败时回退 GitHub REST API）。
 
 .DESCRIPTION
-  - 版本号四处：mobile/pubspec.yaml (X.Y.Z+N)、mobile/lib/globals.dart (appVersion)、server/ProblemLedger.Server.csproj (<Version>)、web/package.json (version)
+  - 版本号四处：mobile/pubspec.yaml (X.Y.Z+N)、mobile/lib/globals.dart (appVersion)、server/ProblemLedger.Server.csproj (<Version>)、web/package.json (version，并同步 package-lock.json 根条目)
   - 推送 tag vX.Y.Z 会触发 .github/workflows/build.yml 构建 Android APK + Windows 单 exe 并发布 GitHub Release
   - 详见 docs/BUILD_AND_RELEASE.md
 

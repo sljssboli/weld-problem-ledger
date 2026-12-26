@@ -453,9 +453,9 @@ public class RecordsService
         {
             ["occurred_start"] = "r.occurred_start",
             ["occurred_end"] = "r.occurred_end",
-            ["line"] = "COALESCE(r.line_name_snapshot, r.line_id)",
+            ["line"] = "COALESCE(l.name, r.line_name_snapshot, r.line_id)",
             ["line_id"] = "r.line_id",
-            ["station"] = "COALESCE(r.station_name_snapshot, r.station_id)",
+            ["station"] = "COALESCE(st.name, r.station_name_snapshot, r.station_id)",
             ["station_id"] = "r.station_id",
             ["status"] = "r.status",
             ["business_date"] = "r.business_date",
@@ -472,7 +472,10 @@ public class RecordsService
         var total = conn.ExecuteScalar<int>($"SELECT COUNT(*) FROM records r {clause}", args);
         var rows = conn.Query<RecordRow>($@"SELECT r.id, r.business_date AS BusinessDate, r.shift_id AS ShiftId, s.name AS ShiftName,
                     r.shift_rule_set_id AS ShiftRuleSetId, r.line_id AS LineId, r.station_id AS StationId,
-                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot, r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
+                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot,
+                    COALESCE(NULLIF(l.name, ''), NULLIF(r.line_name_snapshot, ''), r.line_id) AS LineName,
+                    COALESCE(NULLIF(st.name, ''), NULLIF(r.station_name_snapshot, ''), r.station_id) AS StationName,
+                    r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
                     r.problem, r.analysis, r.resolution, r.occurred_start AS OccurredStart, r.occurred_end AS OccurredEnd,
                     r.status, r.operator_label AS OperatorLabel, r.device_id AS DeviceId, d.name AS DeviceName, r.source,
                     r.version, r.classification_overridden AS ClassificationOverridden, r.override_reason AS OverrideReason,
@@ -482,6 +485,8 @@ public class RecordsService
                   FROM records r
                   LEFT JOIN shifts s ON s.id = r.shift_id
                   LEFT JOIN devices d ON d.id = r.device_id
+                  LEFT JOIN lines l ON l.id = r.line_id
+                  LEFT JOIN stations st ON st.id = r.station_id
                   {clause} ORDER BY {sortCol} {dir}, r.id LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
                 args).AsList();
         var photosByRecord = LoadPhotosForRecords(conn, rows.Select(r => r.Id).ToList());
@@ -704,7 +709,10 @@ public class RecordsService
     {
         var sql = $@"SELECT r.id, r.business_date AS BusinessDate, r.shift_id AS ShiftId, s.name AS ShiftName,
                     r.shift_rule_set_id AS ShiftRuleSetId, r.line_id AS LineId, r.station_id AS StationId,
-                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot, r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
+                    r.line_name_snapshot AS LineNameSnapshot, r.station_name_snapshot AS StationNameSnapshot,
+                    COALESCE(NULLIF(l.name, ''), NULLIF(r.line_name_snapshot, ''), r.line_id) AS LineName,
+                    COALESCE(NULLIF(st.name, ''), NULLIF(r.station_name_snapshot, ''), r.station_id) AS StationName,
+                    r.ownership_id AS OwnershipId, (SELECT o.name FROM ownership_options o WHERE o.id = r.ownership_id) AS OwnershipName,
                     r.problem, r.analysis, r.resolution, r.occurred_start AS OccurredStart, r.occurred_end AS OccurredEnd,
                     r.status, r.operator_label AS OperatorLabel, r.device_id AS DeviceId, d.name AS DeviceName, r.source,
                     r.version, r.classification_overridden AS ClassificationOverridden, r.override_reason AS OverrideReason,
@@ -714,6 +722,8 @@ public class RecordsService
                   FROM records r
                   LEFT JOIN shifts s ON s.id = r.shift_id
                   LEFT JOIN devices d ON d.id = r.device_id
+                  LEFT JOIN lines l ON l.id = r.line_id
+                  LEFT JOIN stations st ON st.id = r.station_id
                   WHERE r.id = @id {(includeDeleted ? "" : "AND r.deleted_at IS NULL")}";
         return conn.QueryFirstOrDefault<RecordRow>(sql, new { id }, tx);
     }
