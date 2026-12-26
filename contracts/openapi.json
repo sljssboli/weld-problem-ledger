@@ -68,7 +68,7 @@
     "/api/admin/probe": { "get": { "summary": "探针面板：服务状态、IP/端口、运行时长、证书指纹短码、磁盘、统计、设备" } },
     "/api/admin/probe/port-check": { "post": { "summary": "端口监听与防火墙提示" } },
     "/api/admin/audit": { "get": { "summary": "审计日志查询（只读）：entity_type,entity_id,action,from,to,page,page_size" } },
-    "/api/admin/reports": { "post": { "summary": "生成 .xlsx 报表（ClosedXML：概览/线体汇总/问题明细/交接-未关闭/照片索引/可选 AI 辅助摘要）" } },
+    "/api/admin/reports": { "post": { "summary": "生成报表：template=standard 默认 .xlsx（ClosedXML：概览/线体汇总/问题明细/交接-未关闭/照片索引/可选 AI 辅助摘要）；template=fault 按「故障记录汇报表」模板固定按天/班次分页，split_by_line=true 时每条线体单独一个 .xlsx（多条线体返回 zip）" } },
     "/api/admin/reports/preview": { "post": { "summary": "报表预览：返回筛选条件下的记录与总数" } },
     "/api/admin/ai/providers": { "get": { "summary": "AI 服务配置列表（密钥掩码）" }, "put": { "summary": "新增/编辑 AI 服务配置（API Key 仅写入，DPAPI 加密）" } },
     "/api/admin/ai/providers/{id}/test": { "post": { "summary": "测试 AI 连接（最小请求）" } },

@@ -90,6 +90,7 @@ flutter build apk --release
 - 照片先传（`PUT /api/v1/photos/{sha256}`，内容寻址幂等）、记录后提交（`POST /api/v1/records`，版本乐观锁 + Idempotency-Key）。
 - 手机端任何联网动作由用户点击触发（查找服务器 / 检查服务器状态 / 上传待传记录），无后台扫描与自动同步。
 - 手机端离线导出 zip 与分享卡片（1080×1920，单次最多 5 张）不依赖服务器、不联网，只含本机记录。
+- PC 端台账导出支持两种模板：标准报表（概览/线体汇总/问题明细/交接-未关闭/照片索引）与「故障记录汇报表」模板（`POST /api/admin/reports` 传 `template=fault`，固定按业务日期/班次分页；`split_by_line=true` 时每条线体单独一个 Excel，多条线体打包为 zip）。
 - AI 只在 PC 端人工确认后由服务端调用 OpenAI 兼容接口；Key 用 Windows DPAPI 加密，只写不读；结果带引用与校验，不自动写入台账。
 - 管理员单密码（PBKDF2 120k 次）+ HttpOnly/SameSite=Strict 会话 Cookie + CSRF 校验；`/api/admin/*` 仅允许本机回环来源（局域网访问返回 403）。
 - 删除均为软删除并可恢复，修改/删除/重新归类/配对/主数据变更/AI 配置均写审计日志。

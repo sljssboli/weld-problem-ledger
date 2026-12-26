@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using ClosedXML.Excel;
 using ProblemLedger.Server.Domain;
 
@@ -177,6 +178,154 @@ public class ReportService
         wb.SaveAs(ms);
         var fileName = $"焊装问题台账_{filter.DateFrom ?? "不限"}_{filter.DateTo ?? "不限"}_{ShiftLabel(filter.ShiftId)}_{LineLabel(filter.LineId)}.xlsx";
         return (ms.ToArray(), fileName);
+    }
+
+    /// <summary>
+    /// 按「故障记录汇报表」模板导出：固定按业务日期/班次分页；<paramref name="splitByLine"/> 开启时每条线体单独一个 Excel
+    /// （多条线体时打包为 zip），关闭时所有线体合并为一本总表（仍按天分页）。
+    /// </summary>
+    public (byte[] Content, string FileName, string ContentType) GenerateFaultExcel(RecordFilter filter, string generatedBy, bool splitByLine)
+    {
+        var items = QueryAll(filter);
+        var dateTag = $"{filter.DateFrom ?? "不限"}_{filter.DateTo ?? "不限"}";
+        var categories = _master.GetOwnershipOptions().Select(x => x.Name).ToList();
+        var note = BuildFaultNote(filter, generatedBy);
+
+        FaultReportExcel.Options MakeOptions(string titlePrefix) => new()
+        {
+            TitlePrefix = titlePrefix,
+            Note = note,
+            Categories = categories
+        };
+
+        if (!splitByLine)
+        {
+            var lineName = string.IsNullOrWhiteSpace(filter.LineId) ? null : FindLineName(filter.LineId);
+            var content = FaultReportExcel.Build(items, MakeOptions(lineName ?? "焊装现场问题"));
+            var tag = lineName != null ? SafeFileName(lineName) : "全部线体";
+            return (content, $"故障记录汇报表_{tag}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
+        }
+
+        var lineGroups = items
+            .GroupBy(x => x.LineId ?? "")
+            .OrderBy(g => LineSortOrder(g.Key))
+            .Select(g => new
+            {
+                LineId = g.Key,
+                LineName = ResolveLineName(g.Key, g.First().LineNameSnapshot),
+                Records = g.ToList()
+            })
+            .ToList();
+
+        if (lineGroups.Count == 0)
+        {
+            var lineName = string.IsNullOrWhiteSpace(filter.LineId) ? null : FindLineName(filter.LineId);
+            var content = FaultReportExcel.Build(items, MakeOptions(lineName ?? "焊装现场问题"));
+            var tag = lineName != null ? SafeFileName(lineName) : "全部线体";
+            return (content, $"故障记录汇报表_{tag}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
+        }
+
+        if (lineGroups.Count == 1)
+        {
+            var only = lineGroups[0];
+            var content = FaultReportExcel.Build(only.Records, MakeOptions(only.LineName));
+            return (content, $"故障记录汇报表_{SafeFileName(only.LineName)}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
+        }
+
+        using var zipMs = new MemoryStream();
+        using (var zip = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var g in lineGroups)
+            {
+                var content = FaultReportExcel.Build(g.Records, MakeOptions(g.LineName));
+                var entry = zip.CreateEntry($"故障记录汇报表_{SafeFileName(g.LineName)}_{dateTag}.xlsx", CompressionLevel.Optimal);
+                using var es = entry.Open();
+                es.Write(content, 0, content.Length);
+            }
+        }
+        return (zipMs.ToArray(), $"故障记录汇报表_按线体_{dateTag}.zip", FaultReportExcel.ZipContentType);
+    }
+
+    private List<RecordRow> QueryAll(RecordFilter filter)
+    {
+        const int pageSize = 1000;
+        var f = new RecordFilter
+        {
+            DateFrom = filter.DateFrom,
+            DateTo = filter.DateTo,
+            ShiftId = filter.ShiftId,
+            LineId = filter.LineId,
+            StationId = filter.StationId,
+            Station = filter.Station,
+            Status = filter.Status,
+            Keyword = filter.Keyword,
+            IncludeDeleted = filter.IncludeDeleted,
+            Page = 1,
+            PageSize = pageSize,
+            SortBy = "occurred_start",
+            SortDir = "asc"
+        };
+        var all = new List<RecordRow>();
+        while (true)
+        {
+            var res = _records.Query(f);
+            all.AddRange(res.Items);
+            if (res.Items.Count < pageSize || all.Count >= res.Total) break;
+            f.Page++;
+        }
+        return all;
+    }
+
+    private string? FindLineName(string? lineId)
+    {
+        if (string.IsNullOrWhiteSpace(lineId)) return null;
+        return _master.GetLines(includeInactive: true).FirstOrDefault(x => x.Id == lineId)?.Name;
+    }
+
+    private string ResolveLineName(string lineId, string? snapshot)
+    {
+        var master = FindLineName(lineId);
+        if (!string.IsNullOrWhiteSpace(master)) return master;
+        if (!string.IsNullOrWhiteSpace(snapshot)) return snapshot;
+        return string.IsNullOrWhiteSpace(lineId) ? "未指定线体" : lineId;
+    }
+
+    private int LineSortOrder(string lineId)
+    {
+        var lines = _master.GetLines(includeInactive: true);
+        var idx = lines.FindIndex(x => x.Id == lineId);
+        return idx >= 0 ? idx : int.MaxValue;
+    }
+
+    private string BuildFaultNote(RecordFilter filter, string generatedBy)
+    {
+        var now = TimeUtil.ToServerLocal(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd HH:mm");
+        var status = string.IsNullOrWhiteSpace(filter.Status) ? "全部" : filter.Status == "closed" ? "已完成" : "进行中";
+        var conditions = new List<string>
+        {
+            $"业务日期 {filter.DateFrom ?? "不限"} ~ {filter.DateTo ?? "不限"}",
+            $"班次 {ShiftLabel(filter.ShiftId)}",
+            $"线体 {LineLabel(filter.LineId)}",
+            $"状态 {status}"
+        };
+        if (!string.IsNullOrWhiteSpace(filter.Station)) conditions.Add($"工位 {filter.Station}");
+        if (!string.IsNullOrWhiteSpace(filter.Keyword)) conditions.Add($"关键字 {filter.Keyword}");
+        return string.Join("\n", new[]
+        {
+            "说明：",
+            $"1. 本表由焊装现场问题台账系统自动生成；生成时间：{now}；生成人：{generatedBy}。",
+            $"2. 筛选条件：{string.Join("；", conditions)}；软删除记录不计入。",
+            "3. 每行对应一条台账记录（频次为 1）；“影响时间”单位为分钟，按记录的发生开始/结束时间计算；未填写结束时间的记录留空。",
+            "4. “状态”“类别”支持下拉选择，“类别”取自问题归属主数据；“当日总生产时间（小时）”“单班总产量（台）”请按现场实际填写，开动率自动计算。"
+        });
+    }
+
+    private static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = name.Trim().Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray();
+        var result = new string(chars).Trim();
+        return result.Length == 0 ? "未命名" : result;
     }
 
     private void StyleHeader(IXLWorksheet ws, int columns)
