@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
@@ -168,6 +169,51 @@ class _RecordFormPageState extends State<RecordFormPage> {
     } catch (e) {
       setState(() => _busy = false);
       _snack('拍照失败：$e');
+    }
+  }
+
+  /// 从系统相册选择照片（支持多选，最多补足到 4 张）；与拍照一样按“照片清晰度”设置压缩/原图保存。
+  Future<void> _pickFromAlbum() async {
+    final remaining = 4 - _photos.length;
+    if (remaining <= 0) { _snack('每条记录最多 4 张照片'); return; }
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true);
+      if (picked == null || picked.files.isEmpty) return;
+      final files = picked.files.where((f) => (f.path ?? '').isNotEmpty).toList();
+      if (files.isEmpty) { _snack('未获取到所选图片文件'); return; }
+      var take = files;
+      if (files.length > remaining) {
+        if (!mounted) return;
+        final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+          title: const Text('照片数量超出上限'),
+          content: Text('每条记录最多 4 张照片，当前还能添加 $remaining 张，本次选择了 ${files.length} 张。\n\n确定 = 只添加前 $remaining 张；取消 = 重新选择。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('重新选择')),
+            FilledButton(onPressed: () => Navigator.of(c).pop(true), child: Text('只添加前 $remaining 张')),
+          ],
+        ));
+        if (ok != true) return;
+        take = files.take(remaining).toList();
+      }
+      setState(() => _busy = true);
+      var added = 0;
+      for (final f in take) {
+        try {
+          final bytes = await File(f.path!).readAsBytes();
+          final meta = await PhotoService.instance.saveNewPhoto(bytes, source: 'album');
+          meta.sortOrder = _photos.length;
+          if (!mounted) break;
+          setState(() => _photos.add(meta));
+          added++;
+        } catch (_) {
+          _snack('读取图片失败，已跳过：${f.name}');
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+      if (added > 0) _snack('已从相册添加 $added 张照片');
+    } catch (e) {
+      if (mounted) setState(() => _busy = false);
+      _snack('从相册选择失败：$e');
     }
   }
 
@@ -434,6 +480,11 @@ class _RecordFormPageState extends State<RecordFormPage> {
               Text('照片（${_photos.length}/4）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               const Spacer(),
               TextButton.icon(
+                onPressed: _busy || _photos.length >= 4 ? null : _pickFromAlbum,
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('从相册'),
+              ),
+              TextButton.icon(
                 onPressed: _busy || _photos.length >= 4 ? null : _takePhoto,
                 icon: const Icon(Icons.camera_alt_outlined),
                 label: const Text('拍照'),
@@ -441,7 +492,7 @@ class _RecordFormPageState extends State<RecordFormPage> {
             ]),
             if (_fieldErrors['photos'] != null) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(_fieldErrors['photos']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             if (_photos.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('照片为选填项，可拍摄现场照片（最多 4 张）', style: TextStyle(fontSize: 12, color: Colors.grey)))
+              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('照片为选填项，可拍照或从相册选择（最多 4 张）', style: TextStyle(fontSize: 12, color: Colors.grey)))
             else
               Wrap(spacing: 8, runSpacing: 8, children: _photos.map((ph) => _PhotoThumb(photo: ph, onRemove: _photos.isNotEmpty ? () => _removePhoto(ph) : null, onTap: () => _previewPhoto(ph))).toList()),
             const SizedBox(height: 10),
