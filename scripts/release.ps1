@@ -5,6 +5,7 @@
 .DESCRIPTION
   - 版本号四处：mobile/pubspec.yaml (X.Y.Z+N)、mobile/lib/globals.dart (appVersion)、server/ProblemLedger.Server.csproj (<Version>)、web/package.json (version，并同步 package-lock.json 根条目)
   - 推送 tag vX.Y.Z 会触发 .github/workflows/build.yml 构建 Android APK + Windows 单 exe 并发布 GitHub Release
+  - 验证/发版时自动重写 docs/TEST_REPORT.md（只留当前版本 + 最近一次命令输出摘要，用例数取自实际命令输出）；版本变化时把上一版报告归档到 docs/test-reports/vX.Y.Z.md（已存在则保留）
   - 详见 docs/BUILD_AND_RELEASE.md
 
 .EXAMPLE
@@ -33,7 +34,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $repoSlug = 'sljssboli/weld-problem-ledger'
 $coAuthor = 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
+$testReportPath = Join-Path $root 'docs\TEST_REPORT.md'
+$testReportArchiveDir = Join-Path $root 'docs\test-reports'
 $script:ApiHeaders = $null
+$script:VerifySteps = @()
 
 function Invoke-Native {
   param([string]$Exe, [string[]]$Arguments, [string]$WorkDir = $root)
@@ -94,19 +98,175 @@ function Invoke-WebBuild {
   }
   Write-Host $r.Output
   if ($r.ExitCode -ne 0) { throw "Web 构建失败（exit $($r.ExitCode)）。" }
+  return $r.Output
+}
+
+function New-VerifyStep {
+  param([string]$Name, [string]$Command, [string]$Status, [string]$Summary, [string[]]$Excerpt = @())
+  return @{ Name = $Name; Command = $Command; Status = $Status; Summary = $Summary; Excerpt = @($Excerpt) }
+}
+
+# 去掉命令输出里的 ANSI 颜色转义（vite/dotnet 等工具会把 ✓ 等符号着色，写进 Markdown 会变成乱码）
+function Remove-Ansi([string]$Text) {
+  if (-not $Text) { return '' }
+  return [regex]::Replace($Text, '\x1b\[[0-9;?]*[ -/]*[@-~]', '')
+}
+
+function Select-OutputLines {
+  param([string]$Output, [string]$Pattern, [int]$Max = 12)
+  $hits = @()
+  foreach ($line in ((Remove-Ansi $Output) -split "`r?`n")) {
+    $t = $line.Trim()
+    if (-not $t) { continue }
+    if ($t -match $Pattern) {
+      $hits += $t
+      if ($hits.Count -ge $Max) { break }
+    }
+  }
+  return @($hits)
+}
+
+function Get-WebBuildSummary([string]$Output) {
+  $lines = @((Remove-Ansi $Output) -split "`r?`n" | ForEach-Object { $_.Trim() })
+  $parts = @()
+  $built = $lines | Where-Object { $_ -match 'built in\s+[\d.]+' } | Select-Object -Last 1
+  if ($built) {
+    $m = [regex]::Match($built, 'built in\s+[\d.]+[a-z]*')
+    if ($m.Success) { $parts += $m.Value }
+  }
+  foreach ($kind in @('js', 'css')) {
+    $assetLine = $lines | Where-Object { $_ -match "assets/.*\.$kind\s" } | Select-Object -Last 1
+    if (-not $assetLine) { continue }
+    $m = [regex]::Match($assetLine, '([\d.,]+)\s*kB\s*│\s*gzip:\s*([\d.,]+)\s*kB')
+    if ($m.Success) { $parts += ("{0} {1} kB / gzip {2} kB" -f $kind.ToUpper(), $m.Groups[1].Value, $m.Groups[2].Value) }
+  }
+  if ($parts.Count -eq 0) { return '通过' }
+  return ($parts -join '；')
+}
+
+function Get-DotnetTestCounts([string]$Output) {
+  $line = @((Remove-Ansi $Output) -split "`r?`n") | Where-Object { $_ -match '(?:总计|Total)\s*[:：]' -and $_ -match '(?:通过|失败|Passed|Failed)\s*[:：]' } | Select-Object -Last 1
+  if (-not $line) { return $null }
+  $passed = [regex]::Match($line, '(?:通过|Passed)\s*[:：]\s*(\d+)')
+  $failed = [regex]::Match($line, '(?:失败|Failed)\s*[:：]\s*(\d+)')
+  $skipped = [regex]::Match($line, '(?:已跳过|跳过|Skipped)\s*[:：]\s*(\d+)')
+  $total = [regex]::Match($line, '(?:总计|Total)\s*[:：]\s*(\d+)')
+  if (-not $passed.Success -or -not $failed.Success) { return $null }
+  return @{
+    Passed  = [int]$passed.Groups[1].Value
+    Failed  = [int]$failed.Groups[1].Value
+    Skipped = if ($skipped.Success) { [int]$skipped.Groups[1].Value } else { 0 }
+    Total   = if ($total.Success) { [int]$total.Groups[1].Value } else { -1 }
+    Line    = $line.Trim()
+  }
+}
+
+function Get-FlutterTestCounts([string]$Output) {
+  $line = @((Remove-Ansi $Output) -split "`r?`n") | Where-Object { $_ -match '\+\d+' -and $_ -match 'All tests passed!|Some tests failed\.' } | Select-Object -Last 1
+  if (-not $line) { return $null }
+  $passed = [regex]::Match($line, '\+(\d+)')
+  if (-not $passed.Success) { return $null }
+  $failed = [regex]::Match($line, '-(\d+)')
+  $skipped = [regex]::Match($line, '~(\d+)')
+  return @{
+    Passed  = [int]$passed.Groups[1].Value
+    Failed  = if ($failed.Success) { [int]$failed.Groups[1].Value } else { 0 }
+    Skipped = if ($skipped.Success) { [int]$skipped.Groups[1].Value } else { 0 }
+    Line    = $line.Trim()
+  }
+}
+
+# 把上一版 docs/TEST_REPORT.md 归档到 docs/test-reports/vX.Y.Z.md；已存在则保留（不覆盖既有详细归档）
+function Archive-TestReport([string]$VersionText) {
+  if (-not (Test-Path $testReportPath)) { return }
+  $target = Join-Path $testReportArchiveDir "v$VersionText.md"
+  if ($DryRun) { Write-Host "==> DryRun：将归档上一版测试报告到 docs\test-reports\v$VersionText.md" ; return }
+  if (Test-Path $target) {
+    Write-Host "==> 测试报告归档已存在，保留：docs\test-reports\v$VersionText.md"
+    return
+  }
+  if (-not (Test-Path $testReportArchiveDir)) { New-Item -ItemType Directory -Path $testReportArchiveDir | Out-Null }
+  Copy-Item -LiteralPath $testReportPath -Destination $target
+  Write-Host "==> 已归档上一版测试报告：docs\test-reports\v$VersionText.md"
+}
+
+# 重写 docs/TEST_REPORT.md：只留“当前版本 + 最近一次命令输出摘要”（用例数取自本次验证输出）
+function Update-TestReport {
+  param([string]$VersionText, [string]$Command)
+
+  $steps = @($script:VerifySteps)
+  $total = $steps.Count
+  $okCount = @($steps | Where-Object { $_.Status -eq '通过' }).Count
+  $skipCount = @($steps | Where-Object { $_.Status -eq '跳过' }).Count
+  $now = Get-Date
+  $os = [System.Environment]::OSVersion.VersionString
+
+  $lines = New-Object System.Collections.Generic.List[string]
+  $lines.Add('# 测试报告（当前版本）')
+  $lines.Add('')
+  $lines.Add('- **项目**：焊装现场问题台账系统')
+  $lines.Add('- **当前版本**：`v' + $VersionText + '`')
+  $lines.Add('- **最近一次验证**：' + $now.ToString('yyyy-MM-dd HH:mm') + '（' + $env:COMPUTERNAME + ' · ' + $os + ' · `powershell -ExecutionPolicy Bypass -File ' + $Command + '`）')
+  $lines.Add('- **历史版本归档**：[docs/test-reports/](test-reports/)（按版本存为 `vX.Y.Z.md`，发版时自动归档上一版）')
+  $lines.Add('')
+  $lines.Add('> 本文件由 `scripts/release.ps1` 在验证/发版时自动重写，只保留「当前版本 + 最近一次命令输出摘要」，用例数取自实际命令输出；请勿手工追加历史记录。历史版本文档（含 §14.2 验收用例对照、已知限制）见 [docs/test-reports/](test-reports/)。')
+  $lines.Add('')
+  $lines.Add('## 最近一次命令输出摘要')
+  $lines.Add('')
+  $lines.Add('| 步骤 | 命令 | 结果 |')
+  $lines.Add('|---|---|---|')
+  foreach ($s in $steps) {
+    $lines.Add('| ' + $s.Name + ' | `' + $s.Command + '` | ' + $s.Status + '：' + $s.Summary + ' |')
+  }
+  $lines.Add('')
+  $summary = '**汇总**：' + $okCount + '/' + $total + ' 项通过'
+  if ($skipCount -gt 0) { $summary += '（' + $skipCount + ' 项跳过）' }
+  $lines.Add($summary)
+
+  $excerpt = @()
+  foreach ($s in $steps) { foreach ($e in $s.Excerpt) { if ($e) { $excerpt += $e } } }
+  if ($excerpt.Count -gt 0) {
+    $lines.Add('')
+    $lines.Add('### 原始输出摘录')
+    $lines.Add('')
+    $lines.Add('```text')
+    foreach ($e in $excerpt) { $lines.Add($e) }
+    $lines.Add('```')
+  }
+
+  Write-FileText $testReportPath (($lines -join "`r`n") + "`r`n") $false
+  Write-Host "==> 已重写测试报告：docs\TEST_REPORT.md（v$VersionText，$okCount/$total 项通过）"
 }
 
 function Invoke-Verify {
-  if (-not $SkipWebBuild) { Invoke-WebBuild } else { Write-Host '==> web 构建已跳过（-SkipWebBuild）' }
+  $script:VerifySteps = @()
+
+  if (-not $SkipWebBuild) {
+    $webOut = Invoke-WebBuild
+    $script:VerifySteps += New-VerifyStep -Name 'Web 构建' -Command 'npm run build（tsc -b && vite build）' -Status '通过' -Summary (Get-WebBuildSummary $webOut) -Excerpt (Select-OutputLines -Output $webOut -Pattern 'wwwroot/|built in|modules transformed' -Max 6)
+  } else {
+    Write-Host '==> web 构建已跳过（-SkipWebBuild）'
+    $script:VerifySteps += New-VerifyStep -Name 'Web 构建' -Command 'npm run build（tsc -b && vite build）' -Status '跳过' -Summary '（-SkipWebBuild）'
+  }
 
   Write-Host '==> dotnet test tests\ProblemLedger.Server.Tests'
   $r = Invoke-Native -Exe 'dotnet' -Arguments @('test', 'tests\ProblemLedger.Server.Tests', '-v', 'q', '--nologo')
   Write-Host $r.Output
   if ($r.ExitCode -ne 0) { throw '服务端单元测试失败。' }
+  $dt = Get-DotnetTestCounts $r.Output
+  if ($dt) {
+    $dtSummary = '**' + $dt.Passed + ' 通过 / ' + $dt.Failed + ' 失败 / ' + $dt.Skipped + ' 跳过**'
+    if ($dt.Total -ge 0) { $dtSummary += '（总计 ' + $dt.Total + '）' }
+    $script:VerifySteps += New-VerifyStep -Name '服务端单元测试' -Command 'dotnet test tests\ProblemLedger.Server.Tests' -Status '通过' -Summary $dtSummary -Excerpt @($dt.Line)
+  } else {
+    $script:VerifySteps += New-VerifyStep -Name '服务端单元测试' -Command 'dotnet test tests\ProblemLedger.Server.Tests' -Status '通过' -Summary '通过（未解析到用例数）'
+  }
 
   $flutter = Find-Tool -Candidates @($env:FLUTTER_BAT, 'D:\6666\.tools\flutter\flutter\bin\flutter.bat') -Name 'flutter.bat'
   if (-not $flutter) {
     Write-Host '==> 未找到 Flutter，跳过 flutter analyze/test（CI 仍会执行）'
+    $script:VerifySteps += New-VerifyStep -Name '手机端静态检查' -Command 'flutter analyze' -Status '跳过' -Summary '（未找到 Flutter）'
+    $script:VerifySteps += New-VerifyStep -Name '手机端单元测试' -Command 'flutter test' -Status '跳过' -Summary '（未找到 Flutter）'
     return
   }
   if (-not $env:PUB_CACHE -and (Test-Path 'D:\6666\.tools\pub-cache')) { $env:PUB_CACHE = 'D:\6666\.tools\pub-cache' }
@@ -121,6 +281,22 @@ function Invoke-Verify {
     $fr = Invoke-Native -Exe $flutter -Arguments $step -WorkDir $mobileDir
     Write-Host $fr.Output
     if ($fr.ExitCode -ne 0) { throw ('flutter ' + ($step -join ' ') + ' 失败。') }
+    if ($step[0] -eq 'analyze') {
+      $analyzeLine = @((Remove-Ansi $fr.Output) -split "`r?`n") | Where-Object { $_ -match 'No issues found!|\d+ issues? found' } | Select-Object -Last 1
+      $analyzeSummary = if ($analyzeLine) { $analyzeLine.Trim() } else { '通过' }
+      $script:VerifySteps += New-VerifyStep -Name '手机端静态检查' -Command 'flutter analyze' -Status '通过' -Summary $analyzeSummary -Excerpt @($analyzeSummary)
+    }
+    if ($step[0] -eq 'test') {
+      $ft = Get-FlutterTestCounts $fr.Output
+      if ($ft) {
+        $ftSummary = '**' + $ft.Passed + ' 通过 / ' + $ft.Failed + ' 失败'
+        if ($ft.Skipped -gt 0) { $ftSummary += ' / ' + $ft.Skipped + ' 跳过' }
+        $ftSummary += '**'
+        $script:VerifySteps += New-VerifyStep -Name '手机端单元测试' -Command 'flutter test' -Status '通过' -Summary $ftSummary -Excerpt @($ft.Line)
+      } else {
+        $script:VerifySteps += New-VerifyStep -Name '手机端单元测试' -Command 'flutter test' -Status '通过' -Summary '通过（未解析到用例数）'
+      }
+    }
   }
 }
 
@@ -280,7 +456,10 @@ function Set-GitHubReleaseNotes([string]$TagName, [string]$Notes) {
 # ---------------- 主流程 ----------------
 
 if ($VerifyOnly) {
+  $ver = Get-CurrentVersion
+  $verText = "$($ver.Major).$($ver.Minor).$($ver.Patch)"
   Invoke-Verify
+  Update-TestReport -VersionText $verText -Command 'scripts\release.ps1 -VerifyOnly'
   Write-Host '==> 验证通过。'
   exit 0
 }
@@ -294,11 +473,17 @@ if ($newVersion -ne $currentText) {
   Write-Host "==> 版本：$currentText+$($current.Build) -> $newVersion+$newBuild"
   $changed = Set-Versions -NewVersion $newVersion -NewBuild $newBuild
   if ($DryRun) { Write-Host ('==> 将更新版本文件（DryRun 未写入）：' + ($changed -join ', ')) } else { Write-Host ('==> 已更新版本文件：' + ($changed -join ', ')) }
+  Archive-TestReport -VersionText $currentText
 } else {
   Write-Host "==> 版本未变化（$currentText），跳过版本文件修改"
 }
 
-if (-not $SkipVerify) { Invoke-Verify } else { Write-Host '==> 本地验证已跳过（-SkipVerify）' }
+if (-not $SkipVerify) {
+  Invoke-Verify
+  if ($DryRun) { Write-Host '==> DryRun：将重写 docs\TEST_REPORT.md（未写入）' } else { Update-TestReport -VersionText $newVersion -Command 'scripts\release.ps1' }
+} else {
+  Write-Host '==> 本地验证已跳过（-SkipVerify），docs\TEST_REPORT.md 保持原样'
+}
 
 $tagName = "v$newVersion"
 if ($DryRun) {

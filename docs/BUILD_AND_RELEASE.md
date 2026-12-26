@@ -6,7 +6,7 @@
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
 - 当前版本：`v2.0.6`（v1.0.17 之后版本号重置为 2.0.0 作为固定正式签名新基线，Android versionCode 从 10017 → 20000；此后按 2.0.x 递增）
 - 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
-- 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
+- 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)（当前版本 + 最近一次命令输出摘要，`release.ps1` 自动重写；历史版本归档在 `docs/test-reports/vX.Y.Z.md`）、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 
 ---
 
@@ -108,6 +108,8 @@ npm run build     # 产物：server/wwwroot/index.html + assets/index-<hash>.js|
 dotnet test tests\ProblemLedger.Server.Tests -v q --nologo
 ```
 
+`docs/TEST_REPORT.md` 不需要手工维护：`scripts\release.ps1 -VerifyOnly`（或发版时的验证步骤）跑完 web 构建 + `dotnet test` + `flutter analyze/test` 后会自动重写它，只保留「当前版本 + 最近一次命令输出摘要」，其中服务端/手机端用例数取自实际命令输出。版本变化时脚本会先把上一版报告归档为 `docs/test-reports/vX.Y.Z.md`（已存在则保留，不覆盖既有的详细归档）。
+
 ### 3.3 Windows 单 exe 发布
 
 ```powershell
@@ -193,7 +195,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Pus
 #    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v2.0.1
 ```
 
-脚本行为：改四处版本号（`pubspec.yaml`、`globals.dart`、`csproj`、`package.json`，并同步 `package-lock.json` 根条目）→ 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter pub get/analyze/test` → `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z` → 传了 `-Notes` 时等待 CI 创建 Release 并把改动说明写入 Release 正文（约 3~8 分钟）。
+脚本行为：改四处版本号（`pubspec.yaml`、`globals.dart`、`csproj`、`package.json`，并同步 `package-lock.json` 根条目）→ 把上一版 `docs/TEST_REPORT.md` 归档为 `docs/test-reports/vX.Y.Z.md`（已存在则保留）→ 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter pub get/analyze/test` → 重写 `docs/TEST_REPORT.md`（当前版本 + 最近一次命令输出摘要，用例数取自实际输出）→ `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z` → 传了 `-Notes` 时等待 CI 创建 Release 并把改动说明写入 Release 正文（约 3~8 分钟）。
 `git push` 因网络失败时，脚本会自动回退到 GitHub REST API 推送（见 §4.4）。
 
 常用开关：
@@ -204,12 +206,12 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Pus
 | `-Push` | 提交、打 tag 后推送到 GitHub（不加 `-Push` 时只做本地提交与打 tag，不推送） |
 | `-Message "..."` | 自定义提交说明（默认 `chore(release): vX.Y.Z`） |
 | `-Notes "..."` | 本次改动清单：写入提交正文，并在 Release 生成后写入 Release 正文（更新提示直接展示） |
-| `-VerifyOnly` | 只做本地验证，不改任何文件 |
-| `-SkipVerify` | 跳过 web/dotnet/flutter 验证（仅改版本时用） |
+| `-VerifyOnly` | 只做本地验证并重写 `docs/TEST_REPORT.md`（当前版本 + 最近一次命令输出摘要；不改版本号、不提交） |
+| `-SkipVerify` | 跳过 web/dotnet/flutter 验证（仅改版本时用；`docs/TEST_REPORT.md` 保持原样不更新） |
 | `-SkipWebBuild` | 跳过 `npm run build` |
 | `-NoTag` | 不创建 tag（不触发 CI 发布；只更新远端 main 用） |
 | `-ForceTag` | 同名 tag 已存在时强制重建（会触发 CI 重跑） |
-| `-DryRun` | 只打印将要执行的动作，不写文件/不提交 |
+| `-DryRun` | 只打印将要执行的动作（含将归档/将重写测试报告），不写文件/不提交 |
 
 ### 4.3 手动发布（脚本不可用时）
 
@@ -381,6 +383,7 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 - [ ] 版本号四处一致（`mobile/pubspec.yaml`、`mobile/lib/globals.dart`、`server/ProblemLedger.Server.csproj`、`web/package.json`）
 - [ ] `npm run build` 已执行，`server/wwwroot/index.html` 已更新
 - [ ] `dotnet test` 通过；`flutter analyze` 无 issues；`flutter test` 通过
+- [ ] `docs/TEST_REPORT.md` 已由 `release.ps1` 重写（当前版本 + 最近一次命令输出摘要，用例数取自实际输出）；上一版已归档到 `docs/test-reports/vX.Y.Z.md`
 - [ ] 改过接口时：全新数据目录跑 `scripts/smoke.ps1` 得 `FAILURES: 0`
 - [ ] 本地 `publish\ProblemLedger.exe` 启动验证：探针 `/api/v1/probe` 版本号正确，工作台可打开
 - [ ] 提交 + tag `vX.Y.Z` 已推送；CI 两个 job 均 success；Release 有 4 个资产

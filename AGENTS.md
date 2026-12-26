@@ -16,7 +16,8 @@
 | `docs/BUILD_AND_RELEASE.md` | **打包/发布/分发/运行参数/踩坑清单** |
 | `docs/DEPLOYMENT.md` | 现场部署与运维手册（防火墙/自启/备份恢复/升级/密码重置/故障排查） |
 | `docs/USER_GUIDE.md` | 手机端与 PC 工作台使用说明 |
-| `docs/TEST_REPORT.md` | 测试报告与 §14.2 验收用例对照（改动测试后同步更新） |
+| `docs/TEST_REPORT.md` | 测试报告：**只留「当前版本 + 最近一次命令输出摘要」**，由 `release.ps1` 验证/发版时自动重写（用例数取自实际命令输出），勿手工追加历史 |
+| `docs/test-reports/` | 历史版本测试报告归档（`vX.Y.Z.md`；含 §14.2 验收用例对照、已知限制；发版时自动归档上一版，已存在则保留） |
 | `THIRD_PARTY_LICENSES.md` | 第三方依赖许可证清单（升级依赖后重新核对） |
 
 ## 常用命令（仓库根目录，Windows PowerShell）
@@ -45,6 +46,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 
 1. 版本号必须四处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）、`web/package.json`（`version`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
    **发版必须写清楚本次改动**：`-Message` 写作摘要，`-Notes` 写改动清单（新增/修复/验证）；`-Notes` 会写入提交正文并在 CI 生成 Release 后写入 GitHub Release 说明（PC 工作台与手机端更新提示直接展示该内容）。
+   **测试报告自动生成**：`-VerifyOnly` 与发版验证跑完后 `release.ps1` 会重写 `docs/TEST_REPORT.md`（当前版本 + 最近一次命令输出摘要，服务端/手机端用例数取自实际输出）；版本变化时先把上一版报告归档到 `docs/test-reports/vX.Y.Z.md`（已存在则保留，不覆盖）。不要在 `TEST_REPORT.md` 里手工维护用例数或追加历史记录。
 2. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
 3. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
 4. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。

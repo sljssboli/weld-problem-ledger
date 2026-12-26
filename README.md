@@ -14,7 +14,8 @@
 | `docs/BUILD_AND_RELEASE.md` | 打包 / 发布 / 分发 / 运行参数 / 踩坑清单（Agent 操作手册） |
 | `docs/DEPLOYMENT.md` | 部署手册：首次部署、防火墙/网络、开机自启、数据目录、备份恢复、升级迁移、故障排查 |
 | `docs/USER_GUIDE.md` | 使用说明：手机端（配对/记录/上传/冲突/本地导出/分享卡片）与 PC 工作台（台账/探针/报表/AI/主数据/审计） |
-| `docs/TEST_REPORT.md` | 测试报告：单元/冒烟/构建结果与 §14.2 验收用例对照 |
+| `docs/TEST_REPORT.md` | 测试报告：当前版本 + 最近一次验证命令输出摘要（`release.ps1` 验证/发版时自动重写） |
+| `docs/test-reports/` | 历史版本测试报告归档（`vX.Y.Z.md`，含 §14.2 验收用例对照） |
 | `THIRD_PARTY_LICENSES.md` | 第三方依赖与许可证清单（NuGet / npm / pub） |
 | `AGENTS.md` | 给后续 Agent 的仓库入口说明与必守约定 |
 | `tests/ProblemLedger.Server.Tests` | 服务端单元测试（班次跨零点/边界、校验规则、时间换算、设置与管理员密码） |
@@ -79,6 +80,8 @@ flutter analyze
 flutter test
 flutter build apk --release
 ```
+
+一键本地验证 `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly` 跑完后会自动把「当前版本 + 最近一次命令输出摘要」（含服务端/手机端用例数）写入 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)；历史版本测试报告归档在 [docs/test-reports/](docs/test-reports/)（`vX.Y.Z.md`，发版时自动归档上一版）。
 
 ## 关键约定
 
