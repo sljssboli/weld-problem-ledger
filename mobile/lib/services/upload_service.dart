@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/config_repository.dart';
 import '../data/db.dart';
+import '../data/master_cache.dart';
 import '../data/preview_bus.dart';
 import '../models/models.dart';
 import '../models/util.dart';
@@ -71,13 +72,14 @@ class UploadService {
       await ConfigRepository.instance.reload();
 
       final pending = await collectPending();
+      final ownershipIds = (await MasterCache.load()).ownershipOptions.map((o) => o['id'] as String).toSet();
       total.value = pending.length;
       done.value = 0;
       for (final row in pending) {
         if (_cancelled) break;
         final rec = RecordModel.fromMap(row);
         currentLabel.value = '正在上传：${rec.stationId} ${rec.problem.length > 12 ? rec.problem.substring(0, 12) : rec.problem}';
-        final result = await _uploadOne(row, rec);
+        final result = await _uploadOne(row, rec, ownershipIds);
         results.add(result);
         done.value = done.value + 1;
         onItem?.call(result);
@@ -130,8 +132,14 @@ class UploadService {
     }
   }
 
-  Future<UploadItemResult> _uploadOne(Map<String, dynamic> row, RecordModel rec) async {
+  Future<UploadItemResult> _uploadOne(Map<String, dynamic> row, RecordModel rec, Set<String> ownershipIds) async {
     try {
+      // 服务端已停用/删除的问题归属：新建记录上传会被服务端拒绝（400），提前给出可操作的提示，避免误以为网络问题
+      if (rec.serverVersion == 0 && rec.ownershipId.isNotEmpty && ownershipIds.isNotEmpty && !ownershipIds.contains(rec.ownershipId)) {
+        const msg = '问题归属已被服务端停用或删除，请打开该记录重新选择问题归属后再上传。';
+        await AppDb.instance.updateRecord(rec.id, {'sync_status': 'pending', 'last_error': msg, 'retry_count': rec.retryCount + 1});
+        return UploadItemResult(rec.id, 'failed', msg);
+      }
       await AppDb.instance.updateRecord(rec.id, {'sync_status': 'uploading', 'last_error': null});
       final photoRows = await AppDb.instance.listPhotos(rec.id);
       final photos = photoRows.map((p) => PhotoMeta.fromMap(p)).toList();

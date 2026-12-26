@@ -369,6 +369,8 @@ class _RecordFormPageState extends State<RecordFormPage> {
               onChanged: (v) => setState(() => _ownershipId = v ?? ''),
             ),
             if (_ownershipOptions.isEmpty) const Padding(padding: EdgeInsets.only(top: 2), child: Text('尚未缓存问题归属选项：请在“服务器”页联网同步主数据后再选择。', style: TextStyle(fontSize: 12, color: Color(0xFFB45309)))),
+            if (_ownershipOptions.isNotEmpty && _ownershipId.isNotEmpty && !_ownershipOptions.any((o) => o['id'] == _ownershipId))
+              const Padding(padding: EdgeInsets.only(top: 2), child: Text('原问题归属已被服务端停用或删除，请从下拉列表重新选择后再保存/上传。', style: TextStyle(fontSize: 12, color: Color(0xFFB45309)))),
             if (_fieldErrors['ownership_id'] != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(_fieldErrors['ownership_id']!, style: const TextStyle(color: Colors.red, fontSize: 12))),
             const SizedBox(height: 10),
             const Text('问题 *', style: TextStyle(fontSize: 12, color: Colors.grey)),

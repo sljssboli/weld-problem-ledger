@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/config_repository.dart';
+import 'data/preview_bus.dart';
 import 'globals.dart';
 import 'screens/records_screen.dart';
 import 'screens/server_screen.dart';
@@ -70,16 +71,23 @@ class RootShell extends StatefulWidget {
   State<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell> {
+class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   int _index = 0;
   Timer? _updateTimer;
+
+  Future<void> _syncMasterData() async {
+    // 主数据版本核对：服务端改线体名称/问题归属等后，启动与回到前台时静默同步；离线时静默失败。
+    try { await PreviewBus.refreshIfChanged(); } catch (_) { /* 静默 */ }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 更新提示：启动后检查一次（经局域网服务端代理），之后每 6 小时检查；未配对/离线时静默跳过。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppUpdateService.instance.autoCheck();
+      _syncMasterData();
     });
     _updateTimer = Timer.periodic(const Duration(hours: 6), (_) {
       AppUpdateService.instance.autoCheck();
@@ -87,7 +95,13 @@ class _RootShellState extends State<RootShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncMasterData();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _updateTimer?.cancel();
     super.dispose();
   }

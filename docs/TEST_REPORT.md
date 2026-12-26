@@ -95,6 +95,7 @@
 | 修复：手机端文字提示（浮动 SnackBar）遮挡右下角“新增/导出卡片”悬浮按钮（SnackBar 挂在最外层 RootShell Scaffold 上，不会避让内层 RecordsScreen 的 FAB） | `main.dart` 的 `snackBarTheme` 加 `insetPadding: EdgeInsets.fromLTRB(12, 0, 12, 84)`，SnackBar 整体抬到 FAB 之上（FAB 高 56 + 底边距 16） | `flutter analyze` 0 issues；真机确认待 v2.0.0 安装后 |
 | 新增：台账导出「故障记录汇报表」EXCEL 模板（按现场模板版式：固定按业务日期/班次分页；可选按线体分文件，多条线体打包 zip；不按线体则合并为一张按天分页总表） | `dotnet test`（`ReportServiceTests` 6 例）+ 真实数据样例导出核对（工作表名/标题/字段映射/公式/下拉校验/隐藏辅助列/Logo/打印区域）+ Web 构建（导出弹窗新增模板与按线体分文件选项） | 90/90 通过；Web 构建通过 |
 | 新增：版本更新提示（服务端代理 GitHub Releases：`/api/admin/update`、`/api/admin/update/check`、`/api/v1/app-update`；启动及每 6 小时自动检查 + 手动检查；PC 工作台横幅/说明弹窗/下载；手机端启动与 6 小时自动提示 + 设置页检查更新 + 打开浏览器下载 APK；离线/超时静默；发版 `release.ps1 -Notes` 写入 Release 说明） | `dotnet test`（`UpdateServiceTests` 19 例）；`flutter analyze` 0 issues、`flutter test` 7/7；Web 构建通过；真机与 GitHub 实际发布联调待 CI 新版本验证 | 服务端/前端/静态检查通过 |
+| 修复：服务端改线体名称/问题归属后手机端主数据不同步（手机端此前只在“上传待传记录/重新配对”时才拉取 `bootstrap`，点“检查服务器状态”只显示版本号不刷新缓存） | 手机端新增 `PreviewBus.refreshIfChanged()`：核对 `presence.config_version`，变化即重新 `bootstrap` 并刷新缓存与 `server_config.config_version`；接入 APP 启动/回到前台（静默）、记录页下拉刷新、服务器页“检查服务器状态（手动）”（提示“主数据已更新到 vN”）；上传前对新建记录预检已停用/删除的问题归属并给出可操作提示；编辑页对失效归属显示黄色提示 | `flutter analyze` 0 issues、`flutter test` 7/7；服务端 109 项通过；真机待安装 v2.0.4 验证 |
 
 ---
 

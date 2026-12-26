@@ -343,6 +343,28 @@ class _ServerScreenState extends State<ServerScreen> {
     }
   }
 
+  /// 检查服务器状态：同时核对主数据版本，版本变化时自动重新拉取（线体名称/问题归属等随之更新）。
+  Future<void> _checkServerStatus() async {
+    final res = await PreviewBus.refreshIfChanged();
+    switch (res.status) {
+      case MasterSyncStatus.notPaired:
+        _snack('尚未配对服务器');
+      case MasterSyncStatus.updated:
+        _snack('服务器在线，主数据已更新到 v${res.version}（线体/问题归属/班次已同步）');
+        if (mounted) setState(() { _configVersion = res.version; });
+        await _refreshPending();
+      case MasterSyncStatus.unchanged:
+        _snack('服务器在线，主数据已是最新（v${res.version}）');
+      case MasterSyncStatus.failed:
+        if (res.errorCode == 'CONNECTION_ERROR' || res.errorCode == 'TIMEOUT') {
+          _snack('原地址无法连接，正在当前 WiFi 查找已配对服务器…');
+          await _relocatePaired();
+        } else {
+          _snack('无法连接服务器：${res.errorMessage ?? '请确认服务端已启动且手机与服务器在同一 WiFi 网段'}');
+        }
+    }
+  }
+
   Future<void> _runUpload() async {
     if (UploadService.instance.running.value) return;
     final results = <UploadItemResult>[];
@@ -481,21 +503,7 @@ class _ServerScreenState extends State<ServerScreen> {
                     ),
                     const SizedBox(height: 6),
                     OutlinedButton.icon(
-                      onPressed: () async {
-                        try {
-                          final p = await ApiClient.instance.presence();
-                          _snack('服务器在线，主数据版本 v${p['config_version']}，服务器时间 ${p['server_time']}');
-                        } on ApiException catch (e) {
-                          if (e.code == 'CONNECTION_ERROR' || e.code == 'TIMEOUT') {
-                            _snack('原地址无法连接，正在当前 WiFi 查找已配对服务器…');
-                            await _relocatePaired();
-                          } else {
-                            _snack('无法连接服务器：${e.message}');
-                          }
-                        } catch (e) {
-                          _snack('无法连接服务器：$e');
-                        }
-                      },
+                      onPressed: _checkServerStatus,
                       icon: const Icon(Icons.wifi_find_outlined),
                       label: const Text('检查服务器状态（手动）'),
                     ),

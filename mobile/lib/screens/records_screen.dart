@@ -181,7 +181,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
                 : filtered.isEmpty
                     ? const Center(child: Text('当前筛选下没有记录\n点击右下角“新增”开始记录', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)))
                     : RefreshIndicator(
-                        onRefresh: _reload,
+                        onRefresh: () async {
+                          await PreviewBus.refreshIfChanged();
+                          await _reload();
+                        },
                         child: ListView.builder(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                           itemCount: filtered.length,
