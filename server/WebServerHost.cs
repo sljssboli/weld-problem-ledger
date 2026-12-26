@@ -92,6 +92,7 @@ public class WebServerHost
     public int ActualLanPort { get; private set; }
     public int ActualLocalPort { get; private set; }
     public WebApplication? App { get; private set; }
+    public IServiceProvider? Services => App?.Services;
 
     public WebServerHost(AppPaths paths, SettingsService settings, CertificateStore certs, ILogger<WebServerHost> log, string dataDirSource = "default")
     {
@@ -126,6 +127,7 @@ public class WebServerHost
         builder.Services.AddSingleton<RecordsService>();
         builder.Services.AddSingleton<ReportService>();
         builder.Services.AddSingleton<AiService>();
+        builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddHttpClient("ai");
 
         builder.WebHost.ConfigureKestrel(k =>

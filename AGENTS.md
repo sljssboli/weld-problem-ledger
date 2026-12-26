@@ -44,6 +44,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 ## 发布要点（详见 docs/BUILD_AND_RELEASE.md）
 
 1. 版本号必须四处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）、`web/package.json`（`version`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
+   **发版必须写清楚本次改动**：`-Message` 写作摘要，`-Notes` 写改动清单（新增/修复/验证）；`-Notes` 会写入提交正文并在 CI 生成 Release 后写入 GitHub Release 说明（PC 工作台与手机端更新提示直接展示该内容）。
 2. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
 3. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
 4. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。

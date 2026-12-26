@@ -128,6 +128,17 @@ public class Program
         }
 
         var cleanupCts = new CancellationTokenSource();
+        // 更新检查：启动时检查一次，之后每 6 小时刷新（GitHub 不可达/离线时静默失败，不影响业务）
+        _ = Task.Run(async () =>
+        {
+            var updates = host.Services?.GetService(typeof(UpdateService)) as UpdateService;
+            if (updates == null) return;
+            while (!cleanupCts.Token.IsCancellationRequested)
+            {
+                try { await updates.CheckAsync(force: false, CancellationToken.None); } catch { /* ignore */ }
+                try { await Task.Delay(TimeSpan.FromHours(6), cleanupCts.Token); } catch { break; }
+            }
+        });
         _ = Task.Run(async () =>
         {
             var lastCleanup = DateTime.MinValue;

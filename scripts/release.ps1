@@ -11,12 +11,15 @@
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Push
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.3 -Push -Message "feat: ..." -Notes "- 新增 xxx`n- 修复 yyy"
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch -Push
+  发版要求：-Notes 写清楚本次改动（会写入提交正文并在 CI 生成 Release 后写入 Release 说明，供 APP/服务端更新提示展示）。
 #>
 param(
   [string]$Version,
   [ValidateSet('patch', 'minor', 'major')][string]$Bump = 'patch',
   [string]$Message,
+  [string]$Notes,
   [switch]$Push,
   [switch]$SkipVerify,
   [switch]$SkipWebBuild,
@@ -177,8 +180,9 @@ function Invoke-Api {
   param([string]$Method, [string]$Uri, $Body = $null)
   $params = @{ Method = $Method; Uri = $Uri; Headers = $script:ApiHeaders; TimeoutSec = 60 }
   if ($null -ne $Body) {
-    $params['ContentType'] = 'application/json'
-    $params['Body'] = ($Body | ConvertTo-Json -Depth 8 -Compress)
+    # 必须显式发送 UTF-8 字节：PowerShell 5.1 用 -Body <string> 时按 ANSI 编码，中文提交说明会变成问号
+    $params['ContentType'] = 'application/json; charset=utf-8'
+    $params['Body'] = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 8 -Compress))
   }
   return Invoke-RestMethod @params
 }
@@ -247,6 +251,30 @@ function Push-ViaGitHubApi([string]$TagName) {
   }
 }
 
+# 发版后等待 CI 创建 GitHub Release，并把“本次改动说明”写入 Release 正文（更新提示弹窗直接展示该说明）。
+function Set-GitHubReleaseNotes([string]$TagName, [string]$Notes) {
+  if ([string]::IsNullOrWhiteSpace($Notes)) { return }
+  $token = Get-GitHubToken $repoSlug
+  $headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'problemledger-release' }
+  $api = "https://api.github.com/repos/$repoSlug"
+  $marker = '<!-- pl-release-notes -->'
+  for ($i = 0; $i -lt 60; $i++) {
+    try {
+      $rel = Invoke-RestMethod -Method Get -Uri "$api/releases/tags/$TagName" -Headers $headers -TimeoutSec 30
+      if ($rel -and $rel.id) {
+        $body = "## 本次改动`n`n$($Notes.Trim())`n`n$marker"
+        $json = (@{ body = $body } | ConvertTo-Json -Depth 4)
+        $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+        Invoke-RestMethod -Method Patch -Uri "$api/releases/$($rel.id)" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 60 | Out-Null
+        Write-Host "==> 已将改动说明写入 GitHub Release（$TagName）"
+        return
+      }
+    } catch { /* Release 尚未生成或网络抖动，继续等待 */ }
+    Start-Sleep -Seconds 10
+  }
+  Write-Host "==> 未在等待时间内检测到 GitHub Release；请稍后在 Release 页面补充说明：`n$Notes"
+}
+
 # ---------------- 主流程 ----------------
 
 if ($VerifyOnly) {
@@ -283,7 +311,11 @@ if ($status.Output.Trim()) {
   $add = Invoke-Native -Exe 'git' -Arguments @('add', '-A')
   if ($add.ExitCode -ne 0) { throw "git add 失败：$($add.Output)" }
   if (-not $Message) { $Message = "chore(release): v$newVersion" }
-  $c = Invoke-Native -Exe 'git' -Arguments @('commit', '-m', $Message, '-m', $coAuthor)
+  if (-not [string]::IsNullOrWhiteSpace($Notes)) {
+    $c = Invoke-Native -Exe 'git' -Arguments @('commit', '-m', $Message, '-m', $Notes, '-m', $coAuthor)
+  } else {
+    $c = Invoke-Native -Exe 'git' -Arguments @('commit', '-m', $Message, '-m', $coAuthor)
+  }
   if ($c.ExitCode -ne 0) { throw "git commit 失败：$($c.Output)" }
   Write-Host "==> 已提交：$Message"
 } else {
@@ -337,6 +369,11 @@ if (-not $pushed) {
   Write-Host '==> 已通过 git push 推送 main。'
 } else {
   Write-Host '==> 已通过 git push 推送 main 与 tag。'
+}
+
+if (-not $NoTag -and -not [string]::IsNullOrWhiteSpace($Notes)) {
+  Write-Host '==> 等待 CI 创建 Release 并写入改动说明（约 3~8 分钟）…'
+  Set-GitHubReleaseNotes -TagName $tagName -Notes $Notes
 }
 
 Write-Host ''

@@ -92,6 +92,32 @@ public static class ApiEndpoints
             });
         });
 
+        app.MapGet("/api/v1/app-update", async (HttpContext ctx, DeviceService devices, UpdateService updates) =>
+        {
+            var device = RequireDevice(ctx, devices);
+            devices.Touch(device, NetworkUtil.NormalizeIp(ctx.Connection.RemoteIpAddress?.ToString()));
+            var q = ctx.Request.Query;
+            var current = q["current_version"].FirstOrDefault();
+            var refresh = q["refresh"].FirstOrDefault() is "1" or "true" or "True";
+            var status = await updates.GetForMobileAsync(current, refresh);
+            return Results.Json(new
+            {
+                current_version = status.CurrentVersion,
+                latest_version = status.LatestVersion,
+                has_update = status.HasUpdate,
+                release_name = status.ReleaseName,
+                release_notes = status.ReleaseNotes,
+                published_at = status.PublishedAt,
+                release_url = status.ReleaseUrl,
+                download_url = status.AndroidDownloadUrl ?? status.ReleaseUrl,
+                android_download_url = status.AndroidDownloadUrl,
+                windows_download_url = status.WindowsDownloadUrl,
+                checked_at = status.CheckedAt,
+                error = status.Error,
+                enabled = status.Enabled
+            });
+        });
+
         app.MapPut("/api/v1/photos/{sha256}", async (HttpContext ctx, string sha256, DeviceService devices, PhotoStore photos) =>
         {
             var device = RequireDevice(ctx, devices);
@@ -493,6 +519,19 @@ public static class ApiEndpoints
                 int.TryParse(q["page_size"].FirstOrDefault(), out var ps) ? ps : 50)));
         });
 
+        // ---------- 更新检查（GitHub Releases） ----------
+        app.MapGet("/api/admin/update", (HttpContext ctx, SessionService sessions, UpdateService updates) =>
+        {
+            RequireAdmin(ctx, sessions);
+            return Results.Json(ToUpdateDto(updates.GetStatus()));
+        });
+
+        app.MapPost("/api/admin/update/check", async (HttpContext ctx, SessionService sessions, UpdateService updates) =>
+        {
+            RequireAdmin(ctx, sessions, requireCsrf: true);
+            return Results.Json(ToUpdateDto(await updates.CheckAsync(force: true)));
+        });
+
         // ---------- 报表 ----------
         app.MapPost("/api/admin/reports", async (HttpContext ctx, SessionService sessions, ReportService reports) =>
         {
@@ -654,6 +693,24 @@ public static class ApiEndpoints
         if (device == null) throw ApiException.Unauthorized("设备令牌无效或已被撤销，请重新配对。");
         return device;
     }
+
+    private static object ToUpdateDto(UpdateStatus s) => new
+    {
+        current_version = s.CurrentVersion,
+        latest_version = s.LatestVersion,
+        has_update = s.HasUpdate,
+        release_name = s.ReleaseName,
+        release_notes = s.ReleaseNotes,
+        published_at = s.PublishedAt,
+        release_url = s.ReleaseUrl,
+        download_url = s.WindowsDownloadUrl ?? s.ReleaseUrl,
+        windows_download_url = s.WindowsDownloadUrl,
+        android_download_url = s.AndroidDownloadUrl,
+        checked_at = s.CheckedAt,
+        error = s.Error,
+        enabled = s.Enabled,
+        repo = s.Repo
+    };
 
     /// <summary>在服务端 PC 上弹出系统“选择文件夹”对话框，返回用户选择的目录（取消/无桌面会话返回 null）。</summary>
     private static string? PickFolder(string? initialDir)

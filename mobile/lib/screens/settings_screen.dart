@@ -9,6 +9,7 @@ import '../data/preview_bus.dart';
 import '../globals.dart';
 import '../models/util.dart';
 import '../services/api_client.dart';
+import '../services/app_update_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -27,6 +28,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _pendingCount = 0;
   int _syncedPhotoCount = 0;
   bool _loading = true;
+  bool _updateChecking = false;
+  AppUpdateResult? _update;
 
   @override
   void initState() {
@@ -81,6 +84,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _checkUpdate() async {
+    setState(() => _updateChecking = true);
+    try {
+      final res = await AppUpdateService.instance.check(refresh: true, throwOnError: true);
+      if (!mounted || res == null) return;
+      setState(() => _update = res);
+      if (res.hasUpdate) {
+        await showUpdateDialog(context, res);
+      } else if (res.error != null && res.error!.isNotEmpty) {
+        _snack('检查更新失败：${res.error}');
+      } else {
+        _snack('当前已是最新版本 v$appVersion');
+      }
+    } catch (_) {
+      _snack('检查更新失败：无法连接服务器（请确认已配对且服务端在线）');
+    } finally {
+      if (mounted) setState(() => _updateChecking = false);
+    }
   }
 
   String _mb(int bytes) {
@@ -224,10 +247,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const Text('关于', style: TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 8),
                       const Text('焊装现场问题台账 · Android 离线版 v$appVersion', style: TextStyle(fontSize: 13)),
+                      if (_update != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          _update!.hasUpdate
+                              ? '发现新版本 v${_update!.latestVersion}（当前 v$appVersion）'
+                              : (_update!.error != null && _update!.error!.isNotEmpty
+                                  ? '检查更新失败：${_update!.error}'
+                                  : '当前已是最新版本'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _update!.hasUpdate ? Colors.deepOrange : Colors.grey,
+                            fontWeight: _update!.hasUpdate ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _updateChecking ? null : _checkUpdate,
+                        icon: const Icon(Icons.system_update_outlined),
+                        label: Text(_updateChecking ? '检查更新中…' : '检查更新'),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text('更新检查经局域网服务端代理查询 GitHub 发布信息（启动时及每 6 小时自动检查一次，失败静默，不影响离线使用）。', style: TextStyle(fontSize: 12, color: Colors.grey)),
                       const SizedBox(height: 4),
                       const Text('仅上传到服务端后的数据可恢复；未上传数据会随卸载丢失。请在交班前完成上传或使用“导出本机台账”留存。', style: TextStyle(fontSize: 12, color: Colors.grey)),
                       const SizedBox(height: 4),
-                      const Text('应用不注册后台扫描或自动同步：只有点击“查找服务器”“检查服务器状态”“上传待传记录”时才联网。', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      const Text('除更新检查外，应用不注册后台扫描或自动同步：只有点击“查找服务器”“检查服务器状态”“上传待传记录”时才联网。', style: TextStyle(fontSize: 12, color: Colors.grey)),
                     ]),
                   ),
                 ),

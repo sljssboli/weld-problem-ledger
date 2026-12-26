@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -7,6 +9,7 @@ import 'globals.dart';
 import 'screens/records_screen.dart';
 import 'screens/server_screen.dart';
 import 'screens/settings_screen.dart';
+import 'services/app_update_service.dart';
 
 
 Future<void> main() async {
@@ -69,6 +72,25 @@ class RootShell extends StatefulWidget {
 
 class _RootShellState extends State<RootShell> {
   int _index = 0;
+  Timer? _updateTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // 更新提示：启动后检查一次（经局域网服务端代理），之后每 6 小时检查；未配对/离线时静默跳过。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppUpdateService.instance.autoCheck();
+    });
+    _updateTimer = Timer.periodic(const Duration(hours: 6), (_) {
+      AppUpdateService.instance.autoCheck();
+    });
+  }
+
+  @override
+  void dispose() {
+    _updateTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

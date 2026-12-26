@@ -7,6 +7,7 @@ import 'package:dio/io.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/config_repository.dart';
+import '../globals.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 
@@ -186,6 +187,12 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> bootstrap() async => normalizeMasterData(await _getJson('/api/v1/bootstrap'));
+
+  /// 更新检查（经局域网服务端代理查询 GitHub Releases 缓存结果）。
+  Future<Map<String, dynamic>> appUpdate({bool refresh = false}) async {
+    final q = 'platform=android&current_version=${Uri.encodeQueryComponent(appVersion)}${refresh ? '&refresh=1' : ''}';
+    return _getJson('/api/v1/app-update?$q');
+  }
 
   Future<Map<String, dynamic>> getServerRecord(String id) => _getJson('/api/v1/records/$id');
 

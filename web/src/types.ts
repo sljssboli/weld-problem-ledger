@@ -161,3 +161,20 @@ export type RecordFilter = {
   sort_by?: string;
   sort_dir?: string;
 };
+
+export type UpdateStatus = {
+  current_version: string;
+  latest_version: string | null;
+  has_update: boolean;
+  release_name: string | null;
+  release_notes: string | null;
+  published_at: string | null;
+  release_url: string | null;
+  download_url: string | null;
+  windows_download_url: string | null;
+  android_download_url: string | null;
+  checked_at: string | null;
+  error: string | null;
+  enabled: boolean;
+  repo: string;
+};

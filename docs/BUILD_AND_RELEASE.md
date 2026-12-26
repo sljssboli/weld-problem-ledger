@@ -17,7 +17,10 @@
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
 # 完整发布：升版本 → 验证 → 提交 → 打 tag → 推送（触发 GitHub Actions 构建 APK + exe 并发布 Release）
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Push
+# 发版必须用 -Message 写摘要、-Notes 写清楚本次改动清单（会写入提交正文，并在 Release 生成后写入 Release 说明，供 PC 工作台与手机端更新提示展示）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.3 -Push `
+  -Message "feat: 一句话摘要" `
+  -Notes "- 新增：xxx`n- 修复：yyy`n- 验证：dotnet test / web build / flutter test"
 
 # 只发布本地 Windows 单 exe（不升版本、不推送）
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1

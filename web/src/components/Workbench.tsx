@@ -3,7 +3,7 @@ import { AgGridReact } from 'ag-grid-react';
 import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community';
 import type { ColDef, GridApi, GridReadyEvent, ICellRendererParams, CellValueChangedEvent, RowSelectedEvent } from 'ag-grid-community';
 import { api, fmtLocal, statusLabel, sourceLabel, ApiError, buildQuery } from '../api';
-import type { Line, MasterData, ProbeInfo, RecordFilter, RecordList, RecordRow, Station, Shift, AuditItem, Device } from '../types';
+import type { Line, MasterData, ProbeInfo, RecordFilter, RecordList, RecordRow, Station, Shift, AuditItem, Device, UpdateStatus } from '../types';
 import { Modal, ConfirmDialog, Badge, useToast, errMsg } from './common';
 import { RecordDrawer } from './RecordDrawer';
 import { RecordEditorModal } from './RecordEditorModal';
@@ -50,6 +50,39 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   const [showAudit, setShowAudit] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showDataDir, setShowDataDir] = useState(false);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [showUpdateNotes, setShowUpdateNotes] = useState(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState<string>(() => {
+    try { return localStorage.getItem('pl_update_dismissed') ?? ''; } catch { return ''; }
+  });
+  const checkUpdate = useCallback(async () => {
+    setUpdateChecking(true);
+    try {
+      const r = await api.post<UpdateStatus>('/api/admin/update/check');
+      setUpdate(r);
+      if (r.has_update) {
+        setDismissedUpdate('');
+        try { localStorage.removeItem('pl_update_dismissed'); } catch { /* ignore */ }
+        setShowUpdateNotes(true);
+      } else if (r.error) {
+        toast.push(`检查更新失败：${r.error}`, 'warn');
+      } else {
+        toast.push('当前已是最新版本', 'success');
+      }
+    } catch (e) {
+      toast.push(errMsg(e), 'error');
+    } finally {
+      setUpdateChecking(false);
+    }
+  }, [toast]);
+  const dismissUpdate = (version: string) => {
+    setDismissedUpdate(version);
+    try { localStorage.setItem('pl_update_dismissed', version); } catch { /* ignore */ }
+  };
+  useEffect(() => {
+    api.get<UpdateStatus>('/api/admin/update').then(setUpdate).catch(() => { /* 更新检查失败不影响工作台 */ });
+  }, []);
   const [showPair, setShowPair] = useState(false);
   const [pairCode, setPairCode] = useState<{ code: string; expires_at: string } | null>(null);
   const [pairLoading, setPairLoading] = useState(false);
@@ -433,7 +466,20 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
         <button className={`tab`} onClick={() => setShowDataDir(true)}>数据目录</button>
         <span className="spacer" />
         <button className={`tab`} onClick={() => { setShowPair(true); setPairCode(null); }}>生成配对码</button>
+        <button className={`tab`} onClick={checkUpdate} disabled={updateChecking} title="检查 GitHub 上是否有新版本">
+          {updateChecking ? '检查更新中…' : '检查更新'}
+        </button>
       </div>
+
+      {update?.has_update && update.latest_version && update.latest_version !== dismissedUpdate && (
+        <div className="update-banner">
+          <span>🆕 发现新版本 <b>v{update.latest_version}</b>（当前 v{update.current_version}）</span>
+          <button className="link-btn" onClick={() => setShowUpdateNotes(true)}>查看更新说明</button>
+          {update.download_url && <a href={update.download_url} target="_blank" rel="noreferrer">下载更新</a>}
+          <span className="spacer" />
+          <button className="link-btn" onClick={() => dismissUpdate(update.latest_version!)}>忽略此版本</button>
+        </div>
+      )}
 
       {activeTab === 'ledger' && (
         <>
@@ -699,6 +745,43 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
       {showMaster && <MasterDataModal onClose={() => { setShowMaster(false); loadMaster(); }} onSaved={() => { loadMaster(); loadRecords(filterRef.current); }} />}
       {showDataDir && <DataDirModal onClose={() => { setShowDataDir(false); loadProbe(); }} />}
       {showAudit && <AuditModal onClose={() => setShowAudit(false)} />}
+      {showUpdateNotes && update && (
+        <Modal
+          title={update.has_update ? `发现新版本 v${update.latest_version}` : '检查更新'}
+          onClose={() => setShowUpdateNotes(false)}
+          footer={
+            <>
+              <button className="rbtn" onClick={() => setShowUpdateNotes(false)}>关闭</button>
+              {update.has_update && update.windows_download_url && (
+                <a className="rbtn primary" href={update.windows_download_url} target="_blank" rel="noreferrer">下载 Windows 版</a>
+              )}
+              {update.has_update && update.release_url && (
+                <a className="rbtn" href={update.release_url} target="_blank" rel="noreferrer">GitHub Release</a>
+              )}
+            </>
+          }
+        >
+          <div className="small muted">
+            当前版本：v{update.current_version}
+            {update.latest_version ? ` · 最新版本：v${update.latest_version}` : ''}
+            {update.checked_at ? ` · 检查时间：${fmtLocal(update.checked_at)}` : ''}
+            {update.enabled ? '' : ' · 更新检查已关闭'}
+          </div>
+          {update.error && <div className="notice warn" style={{ marginTop: 8 }}>{update.error}</div>}
+          {update.has_update ? (
+            <>
+              <div className="notice info" style={{ marginTop: 8 }}>
+                下载 Windows 单文件 exe 覆盖旧程序后重启即可；手机端打开 APP 会自动提示，也可在“设置 → 检查更新”中查看。
+              </div>
+              <div className="update-notes">{update.release_notes || '（该版本未填写更新说明）'}</div>
+            </>
+          ) : (
+            <div className="notice success" style={{ marginTop: 8 }}>
+              {update.latest_version ? `当前已是最新版本（v${update.latest_version}）。` : '暂未获取到发布信息，请稍后重试。'}
+            </div>
+          )}
+        </Modal>
+      )}
       {showExport && <RecordsExport defaultFilter={filter} selected={selectedLatest} onClose={() => setShowExport(false)} />}
 
       {showPair && (
