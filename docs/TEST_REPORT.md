@@ -15,7 +15,7 @@
 | 服务端 | ASP.NET Core / .NET SDK 10.0.400（`net10.0-windows`，WinExe） |
 | PC 前端 | Node.js 22.12.0、React 19、TypeScript 5.9、Vite 6.4、AG Grid Community 34 |
 | 手机端 | Flutter 3.50.4 / Dart 3.14.4（本机**无 Android SDK**，APK 由 GitHub Actions `ubuntu-latest` + Java 17 构建） |
-| CI 最近一次构建 | Actions run `51884234565`（tag `v2.0.5`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（`ProblemLedger-android-v2.0.5.apk` 63,996,206 字节 / `ProblemLedger-win-x64.exe` 73,822,510 字节 + 两个 SHA256SUMS）；APK SHA-256 `a48a281e…57a626`、exe SHA-256 `dc8b2ccc…96b23b` 与 SHA256SUMS 一致；Release 正文（更新提示内容）为 `release.ps1 -Notes` 写入的 `## 本次改动`（末尾带 `<!-- pl-release-notes -->` 标记）。APK 沿用固定正式签名流程（证书 `CN=ProblemLedger`，`build.gradle.kts` 强制 v1+v2+v3；该签名配置在 v1.0.16/v1.0.17 已逐项验签，本版本未再解包复核），版本号由 tag 推导为 `versionName=2.0.5`、`versionCode=20005` |
+| CI 最近一次构建 | Actions run `51891189775`（tag `v2.0.6`）：`completed / success`（Windows single exe / Android APK / Publish GitHub Release 三个 job 均 success），Release 4 个资产齐全（`ProblemLedger-android-v2.0.6.apk` 63,996,185 字节 / `ProblemLedger-win-x64.exe` 73,834,086 字节 + 两个 SHA256SUMS）；APK SHA-256 `73acb2be…5185e2`、exe SHA-256 `46cdc722…8f6099` 与 SHA256SUMS 一致；Release 正文（更新提示内容）为 `release.ps1 -Notes` 写入的 `## 本次改动`（末尾带 `<!-- pl-release-notes -->` 标记）。APK 沿用固定正式签名流程（证书 `CN=ProblemLedger`，`build.gradle.kts` 强制 v1+v2+v3；该签名配置在 v1.0.16/v1.0.17 已逐项验签，v2.0.5/v2.0.6 未再解包复核），版本号由 tag 推导为 `versionName=2.0.6`、`versionCode=20006` |
 | 冒烟实例 | `publish\ProblemLedger.exe`（win-x64 自包含单文件，本次重新发布），全新临时数据目录 |
 
 ---
@@ -136,7 +136,7 @@
 
 ## 5. 已知限制与未覆盖项
 
-1. **本机无 Android SDK**：APK 只能由 CI 构建。最新 CI 为 `v2.0.5`（run `51884234565`，资产数量与 SHA256SUMS 已核对；签名配置与 v2.0.0 相同，v1+v2+v3 由 `build.gradle.kts` 强制、证书 `CN=ProblemLedger`）；真机安装曾在 v1.0.16（未配正式签名、卸载旧版后）一加 15T（ColorOS 17.0.2）验证成功，v2.0.0 起的固定正式签名包真机安装/覆盖升级待现场确认。CI 自 v1.0.17 起改用固定正式签名（Secrets 已配置）→ 同证书版本可直接覆盖升级；本机仍未跑过真机功能/联动测试（配对、离线记录等仍需现场试点）。
+1. **本机无 Android SDK**：APK 只能由 CI 构建。最新 CI 为 `v2.0.6`（run `51891189775`，资产数量与 SHA256SUMS 已核对；签名配置与 v2.0.0 相同，v1+v2+v3 由 `build.gradle.kts` 强制、证书 `CN=ProblemLedger`）；真机安装曾在 v1.0.16（未配正式签名、卸载旧版后）一加 15T（ColorOS 17.0.2）验证成功，v2.0.0 起的固定正式签名包真机安装/覆盖升级待现场确认。CI 自 v1.0.17 起改用固定正式签名（Secrets 已配置）→ 同证书版本可直接覆盖升级；本机仍未跑过真机功能/联动测试（配对、离线记录等仍需现场试点）。
 2. **无真机/现场试点**：离线记录、相机权限、扫描失败提示、冲突 UI、分享面板、飞行模式导出等 14.2 中依赖设备与网络环境的用例需按 §14.3 现场试点执行。
 3. **AI 外部服务未实网调用**：超时/限流/无外网错误映射与结果校验逻辑已实现，但未连接真实服务商验证。
 4. **备份恢复演练未执行**：仅有 API/脚本与文档流程，未模拟数据库损坏恢复。
