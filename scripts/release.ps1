@@ -269,7 +269,9 @@ function Set-GitHubReleaseNotes([string]$TagName, [string]$Notes) {
         Write-Host "==> 已将改动说明写入 GitHub Release（$TagName）"
         return
       }
-    } catch { /* Release 尚未生成或网络抖动，继续等待 */ }
+    } catch {
+      # Release 尚未生成或网络抖动，继续等待
+    }
     Start-Sleep -Seconds 10
   }
   Write-Host "==> 未在等待时间内检测到 GitHub Release；请稍后在 Release 页面补充说明：`n$Notes"
