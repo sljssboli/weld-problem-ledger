@@ -10,7 +10,7 @@
 | `server/` | 服务端：`Program.cs`（WinExe 托盘入口 + 命令行开关）、`TrayApp.cs`（托盘图标/菜单）、`WebServerHost.cs`（Kestrel：HTTPS `0.0.0.0:17860` + HTTP `127.0.0.1:17861`）、`Api/ApiEndpoints.cs`（`/api/v1` 手机端 + `/api/admin` PC 端）、`Domain/`（校验、班次规则、模型、错误码、`AppInfo.cs` 版本、`VersionCompare.cs`）、`Infrastructure/`（SQLite 迁移、存储、证书、网络、`FirewallService.cs` 防火墙检测/自动放行）、`Services/`（设备/记录/主数据/报表与 `FaultReportExcel.cs` 故障模板/更新检查 `UpdateService.cs`/AI/会话/设置/审计/数据目录） |
 | `web/` | PC 工作台：`src/api.ts`（fetch 封装、CSRF、错误解析）、`src/components/Workbench.tsx`（Ribbon/AG Grid/详情抽屉/探针/报表/AI/审计/配对/主数据）、`RecordDrawer.tsx`、`RecordEditorModal.tsx`、`MasterDataModal.tsx`、`RecordsExport.tsx`、`ReclassifyModal.tsx` |
 | `mobile/` | Flutter APP：`lib/main.dart`（RootShell 三 Tab + 更新提示定时器）、`lib/screens/`（记录列表/表单/服务器/设置）、`lib/services/`（`api_client.dart` 证书固定与令牌、`upload_service.dart` 上传/冲突、`scan_service.dart` 局域网扫描找回、`photo_service.dart` 拍照/相册压缩、`local_export_service.dart`、`card_renderer.dart`、`app_update_service.dart` 更新检查、`network_info.dart`）、`lib/data/`（sqflite、`config_repository.dart`、`master_cache.dart`、`preview_bus.dart` 主数据版本核对）、`lib/models/`（`models.dart` 状态与保存规则、`util.dart` 班次预览）、`lib/widgets/more_actions.dart`（本地导出/分享卡片） |
-| `scripts/` | `release.ps1`（升版本+验证+提交+tag+推送，git 失败自动回退 REST API）、`publish.ps1`（本地单 exe 发布）、`smoke.ps1`（接口冒烟，需全新数据目录） |
+| `scripts/` | `local-run.ps1`（最新代码本机使用验证实例：Web+Release 构建、现有数据目录重启并写 `.local-verify.json`）、`release.ps1`（升版本+验证+提交+tag+推送，发版前校验本地使用验证与每日单版本；git 失败自动回退 REST API）、`source-fingerprint.ps1`（源码指纹，供上述两脚本共用）、`publish.ps1`（本地单 exe 发布）、`smoke.ps1`（接口冒烟，需全新数据目录） |
 | `contracts/openapi.json` | 接口契约概要（改接口时同步更新） |
 | `tests/ProblemLedger.Server.Tests` | 服务端单元测试（xUnit，`net10.0-windows`） |
 | `docs/BUILD_AND_RELEASE.md` | **打包/发布/分发/运行参数/踩坑清单** |
@@ -26,7 +26,10 @@
 # 一键本地验证（web 构建 + dotnet test + flutter analyze/test）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
-# 发布新版本（同步四处版本号 → 验证 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
+# 最新改动先在本机使用验证（Web+Release 构建 → 停旧实例 → 用现有数据目录 publish\data 启动 → 写 .local-verify.json）
+powershell -ExecutionPolicy Bypass -File scripts\local-run.ps1
+
+# 发布新版本（同步四处版本号 → 验证 → 本地使用验证/每日单版本校验 → 提交 → 打 tag → 推送，触发 GitHub Actions 出 APK + exe + Release）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.6 -Push
 
 # 只发布本地 Windows 单 exe（publish\ProblemLedger.exe）
@@ -44,13 +47,14 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 
 ## 发布要点（详见 docs/BUILD_AND_RELEASE.md）
 
-1. 版本号必须四处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）、`web/package.json`（`version`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
+1. **最新改动先本地使用验证，再发布分发版**：改动完成后运行 `scripts\local-run.ps1`（Web 构建 + 服务端 Release 构建 + 停旧实例 + 用现有数据目录 `publish\data` 启动 `server\bin\Release\net10.0-windows\ProblemLedger.exe`），在本机工作台用真实数据验证通过后，才执行 `release.ps1 -Version ... -Push` 打 tag 触发 CI 分发版。`release.ps1` 打 tag 前会校验仓库根 `.local-verify.json` 的源码指纹是否与当前代码一致（本地验证后改过运行时代码会被拒绝，需重新运行 `local-run.ps1`；确需跳过用 `-SkipLocalVerify`），并执行「每天只发布一个版本号」约束（当天已有 tag 时拒绝，打 tag 时写入 `.release-tags.json` 本地记录；确需再发用 `-SkipDailyLimit`），避免未验证或高频发版浪费 CI/分发资源（见 `D:\6666\版本发布约束口径.md`）。
+2. 版本号必须四处同步：`mobile/pubspec.yaml`（`X.Y.Z+N`）、`mobile/lib/globals.dart`（`appVersion`）、`server/ProblemLedger.Server.csproj`（`<Version>`）、`web/package.json`（`version`）。用 `scripts\release.ps1 -Version X.Y.Z` 自动改。
    **发版必须写清楚本次改动**：`-Message` 写作摘要，`-Notes` 写改动清单（新增/修复/验证）；`-Notes` 会写入提交正文并在 CI 生成 Release 后写入 GitHub Release 说明（PC 工作台与手机端更新提示直接展示该内容）。
    **测试报告自动生成**：`-VerifyOnly` 与发版验证跑完后 `release.ps1` 会重写 `docs/TEST_REPORT.md`（当前版本 + 最近一次命令输出摘要，服务端/手机端用例数取自实际输出）；版本变化时先把上一版报告归档到 `docs/test-reports/vX.Y.Z.md`（已存在则保留，不覆盖）。不要在 `TEST_REPORT.md` 里手工维护用例数或追加历史记录。
-2. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
-3. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
-4. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。
-5. Android 签名：仓库已配置 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS` 4 条 Secrets（2026-12-25 起），CI 用固定正式证书 `CN=ProblemLedger`（指纹 `67:E7:0A:35:…:93:E1`）签名，**同证书版本可直接覆盖升级**；未配 Secrets 时会回退 debug 签名（每次证书不同 → 装新包前需先卸载旧版）。**ColorOS 17 等国产 ROM 覆盖安装签名不同的包时提示的是“解析失败：安装包没有签名文件”（误导文案，不是真没签名）**。release 构建强制 v1(JAR)+v2+v3 三种签名（`mobile/android/app/build.gradle.kts`），`storeFile` 在 `mobile/android` 或 `mobile/android/app` 下都能解析。**keystore 与密码不要入库、务必离线备份。**
+3. tag `vX.Y.Z` 推送 → `.github/workflows/build.yml` 构建 `android-apk` 与 `windows-exe`，并由 `release` job 生成 GitHub Release（4 个资产）。
+4. 本机 `github.com:443` 常超时但 `api.github.com` 可用：`git push` 失败时脚本会改用 GitHub REST API 推送；手动回退步骤与「重跑 CI 而不需要 actions:write 权限」的做法见文档 §4.4。
+5. 下载地址模板：`https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/ProblemLedger-android-v<X.Y.Z>.apk` 与 `.../ProblemLedger-win-x64.exe`。
+6. Android 签名：仓库已配置 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_PASSWORD` / `ANDROID_KEY_ALIAS` 4 条 Secrets（2026-12-25 起），CI 用固定正式证书 `CN=ProblemLedger`（指纹 `67:E7:0A:35:…:93:E1`）签名，**同证书版本可直接覆盖升级**；未配 Secrets 时会回退 debug 签名（每次证书不同 → 装新包前需先卸载旧版）。**ColorOS 17 等国产 ROM 覆盖安装签名不同的包时提示的是“解析失败：安装包没有签名文件”（误导文案，不是真没签名）**。release 构建强制 v1(JAR)+v2+v3 三种签名（`mobile/android/app/build.gradle.kts`），`storeFile` 在 `mobile/android` 或 `mobile/android/app` 下都能解析。**keystore 与密码不要入库、务必离线备份。**
 
 ## 必须保持的行为约定（改代码前先看）
 
@@ -66,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 - **服务端形态**：`WinExe` 无控制台，日志写到 `data/logs/server.log`；启动后收敛为托盘图标；开关 `--no-open` / `--open` / `--no-tray` / `--data-dir <目录>` / `--reset-password [新密码]`（本机离线重置管理员密码：退出码 0 成功 / 5 服务仍在运行 / 6 新密码不足 8 位）；单实例互斥（重复启动只打开工作台）。
 - **数据目录**：解析优先级 `--data-dir` 参数 > `PROBLEMLEDGER_DATA_DIR` 环境变量 > `%LOCALAPPDATA%\ProblemLedger\data-dir.txt`（PC 工作台“数据目录”标签/探针面板保存；`DataDirConfig`/`DataDirService`，可迁移复制 ledger.db+photos+certs，重启后生效）> 默认 exe 同目录 `data\`。参数/环境变量指定时界面只读。数据库落盘：每个连接 `synchronous=FULL` + `wal_autocheckpoint=100`，每 5 分钟与退出时 `wal_checkpoint(TRUNCATE)`。
 - **前端/手机显示**：线体/工位/问题归属在列表与卡片中使用名称（来自主数据缓存），不要直接显示 ID；时间选择器需要 `flutter_localizations` 的 zh_CN delegates（`MaterialApp` 已配置）。
-- **名称与统计口径**：记录接口返回 `lineName`/`stationName`（当前主数据名称，主数据行不存在时回退快照/ID）与历史快照 `lineNameSnapshot`/`stationNameSnapshot`；PC 台账/抽屉/打印/报表页与两种 Excel 模板统一显示当前名称，并按线体 ID 归并统计（线体改名后历史记录不再按旧快照名分列）。标准报表导出与故障模板导出均为筛选条件下全量记录（`QueryAll` 分页取全，不受台账单页 500 条或服务端单页 1000 条限制）；线体汇总“工位数”= 本期记录涉及的不同工位名称数。报表页（PC）自行按页取全后统计，不用台账页单页数据。
+- **名称与统计口径**：记录接口返回 `lineName`/`stationName`（当前主数据名称，主数据行不存在时回退快照/ID）与历史快照 `lineNameSnapshot`/`stationNameSnapshot`；PC 台账/抽屉/打印/报表页与两种 Excel 模板统一显示当前名称，并按线体 ID 归并统计（线体改名后历史记录不再按旧快照名分列）。标准报表导出与故障模板导出均为筛选条件下全量记录（`QueryAll` 分页取全，不受台账单页 500 条或服务端单页 1000 条限制）；线体汇总“工位数”= 本期记录涉及的不同工位名称数。报表页（PC）自行按页取全后统计，不用台账页单页数据。「故障记录汇报表」固定按业务日期/班次/线体分页（页名 `yyyy.MM.dd班次-线体`，每页只含该线体当班故障，页底统计该线体当日总生产时间/单班总产量/开动率）；不再提供按线体分文件（zip）。
 
 ## 提交与仓库惯例
 

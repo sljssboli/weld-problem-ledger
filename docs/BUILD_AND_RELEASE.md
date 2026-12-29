@@ -5,7 +5,7 @@
 
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
 - 当前版本：`v2.0.6`（v1.0.17 之后版本号重置为 2.0.0 作为固定正式签名新基线，Android versionCode 从 10017 → 20000；此后按 2.0.x 递增）
-- 一键辅助脚本：[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)
+- 一键辅助脚本：[scripts/local-run.ps1](../scripts/local-run.ps1)、[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)、[scripts/source-fingerprint.ps1](../scripts/source-fingerprint.ps1)
 - 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)（当前版本 + 最近一次命令输出摘要，`release.ps1` 自动重写；历史版本归档在 `docs/test-reports/vX.Y.Z.md`）、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 
 ---
@@ -16,7 +16,10 @@
 # 本地验证（改动后必跑，CI 会跑同样的检查）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -VerifyOnly
 
-# 完整发布：升版本 → 验证 → 提交 → 打 tag → 推送（触发 GitHub Actions 构建 APK + exe 并发布 Release）
+# 最新改动先在本机使用验证（Web+Release 构建 → 停旧实例 → 现有数据目录 publish\data 启动 → 写 .local-verify.json）
+powershell -ExecutionPolicy Bypass -File scripts\local-run.ps1
+
+# 完整发布：本地使用验证校验/每日单版本校验 → 升版本 → 验证 → 提交 → 打 tag → 推送（触发 GitHub Actions 构建 APK + exe 并发布 Release）
 # 发版必须用 -Message 写摘要、-Notes 写清楚本次改动清单（会写入提交正文，并在 Release 生成后写入 Release 说明，供 PC 工作台与手机端更新提示展示）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.3 -Push `
   -Message "feat: 一句话摘要" `
@@ -43,7 +46,7 @@ Invoke-RestMethod -Uri 'https://api.github.com/repos/sljssboli/weld-problem-ledg
 | `web/` | Vite 构建输出到 `server/wwwroot/`（`index.html` 入库跟踪，`assets/` 被 `.gitignore` 忽略，由 CI 重建） | 本地 `npm run build` 或 CI |
 | `mobile/` | `ProblemLedger-android-v<版本>.apk`（Android 离线 APP） | **只能由 CI `android` job 构建**（本机无 Android SDK） |
 | `tests/ProblemLedger.Server.Tests` | 服务端单元测试（xUnit，目标框架 `net10.0-windows`） | 本地 / CI |
-| `scripts/` | `release.ps1`（发布）、`publish.ps1`（单 exe）、`smoke.ps1`（接口冒烟） | — |
+| `scripts/` | `local-run.ps1`（最新代码本机使用验证实例）、`release.ps1`（发布）、`source-fingerprint.ps1`（源码指纹）、`publish.ps1`（单 exe）、`smoke.ps1`（接口冒烟） | — |
 
 版本要求：
 
@@ -160,6 +163,33 @@ Stop-Process -Id $p.Id -Force
 Remove-Item D:\6666\tmp-smoke-data -Recurse -Force
 ```
 
+### 3.6 本地使用验证（最新改动先在本机跑起来，再决定是否发分发版）
+
+发布分发版（打 tag → CI 出 APK + exe + GitHub Release）代价高，**最新改动必须先在本地用真实数据使用验证**，确认无问题后再发版（约束见 `D:\6666\版本发布约束口径.md`）：
+
+```powershell
+# 1) 构建最新 Web + Release 服务端，自动停掉本仓库旧实例，用现有数据目录 publish\data 启动最新构建
+powershell -ExecutionPolicy Bypass -File scripts\local-run.ps1
+
+# 可选参数：
+#   -DataDir <目录>   指定数据目录（默认仓库根 publish\data；必须已存在）
+#   -NoWebBuild       跳过前端构建（只改了服务端代码时）
+#   -NoTray           以 --no-tray 启动（无托盘图标）
+#   -LocalPort 17861  健康检查用本机端口（默认 17861，需与数据目录 settings.local_port 一致）
+#   -BuildOnly        只构建，不重启、不写验证标记
+
+# 2) 打开 http://127.0.0.1:17861 用真实数据使用验证本次改动
+# 3) 验证通过后再发布分发版（release.ps1 会校验本地验证标记与每日单版本约束）
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version X.Y.Z -Push -Message "..." -Notes "..."
+```
+
+行为说明：
+
+- 启动的产物是 `server\bin\Release\net10.0-windows\ProblemLedger.exe`（不覆盖 `publish\ProblemLedger.exe`，不改版本号，不提交代码、不推送）。
+- 启动成功后写入仓库根 `.local-verify.json`（已在 `.gitignore` 中，不入库）：记录当前“运行时代码”的源码指纹（忽略四处版本号差异）、验证时间、PID、数据目录。**本地验证后只要再改运行时代码，指纹就会变化，必须重新运行 `local-run.ps1` 才能发版。**
+- `release.ps1` 在不加 `-NoTag`（即准备创建发布 tag）时会检查：`.local-verify.json` 存在且指纹与当前源码一致，否则拒绝；并且当天已有其他版本 tag 时拒绝（每天只发布一个版本号；`release.ps1` 打 tag 时会写仓库根 `.release-tags.json` 本地发布记录，配合当天 git tag 创建时间判断，该文件同样不入库）。紧急情况才用 `-SkipLocalVerify` / `-SkipDailyLimit` 显式跳过（不建议）。
+- CI 侧只在推送 `v*` tag 时创建 GitHub Release；`workflow_dispatch` 只构建 artifact、不发 Release，可用于验证 CI 而不产生分发版。
+
 ---
 
 ## 4. 发布（GitHub Actions → GitHub Release）
@@ -184,10 +214,13 @@ Job：
 ### 4.2 标准发布步骤（推荐用脚本）
 
 ```powershell
-# 1) 确认工作区干净、验证通过
+# 0) 先在本机用最新构建使用验证（§3.6），确认无问题后再发版
+powershell -ExecutionPolicy Bypass -File scripts\local-run.ps1
+
+# 1) 确认工作区与本地验证标记（发版脚本会自动校验）
 git status --short
 
-# 2) 升版本 + 本地验证 + 提交 + 打 tag + 推送
+# 2) 升版本 + 本地验证 + 提交 + 打 tag + 推送（会校验本地使用验证与每日单版本约束）
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Push
 
 # 3) 等待 CI（约 5~8 分钟）并确认 Release 资产（脚本会打印链接）
@@ -195,7 +228,7 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Pus
 #    Release:  https://github.com/sljssboli/weld-problem-ledger/releases/tag/v2.0.1
 ```
 
-脚本行为：改四处版本号（`pubspec.yaml`、`globals.dart`、`csproj`、`package.json`，并同步 `package-lock.json` 根条目）→ 把上一版 `docs/TEST_REPORT.md` 归档为 `docs/test-reports/vX.Y.Z.md`（已存在则保留）→ 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter pub get/analyze/test` → 重写 `docs/TEST_REPORT.md`（当前版本 + 最近一次命令输出摘要，用例数取自实际输出）→ `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z` → 传了 `-Notes` 时等待 CI 创建 Release 并把改动说明写入 Release 正文（约 3~8 分钟）。
+脚本行为：校验 `.local-verify.json` 本地使用验证指纹与「每天只发布一个版本号」→ 改四处版本号（`pubspec.yaml`、`globals.dart`、`csproj`、`package.json`，并同步 `package-lock.json` 根条目）→ 把上一版 `docs/TEST_REPORT.md` 归档为 `docs/test-reports/vX.Y.Z.md`（已存在则保留）→ 重建 Web（更新 `wwwroot/index.html`）→ `dotnet test` → `flutter pub get/analyze/test` → 重写 `docs/TEST_REPORT.md`（当前版本 + 最近一次命令输出摘要，用例数取自实际输出）→ `git add -A` 提交（含 Co-authored-by 尾注）→ `git tag vX.Y.Z` → `git push origin main` + `git push origin vX.Y.Z` → 传了 `-Notes` 时等待 CI 创建 Release 并把改动说明写入 Release 正文（约 3~8 分钟）。
 `git push` 因网络失败时，脚本会自动回退到 GitHub REST API 推送（见 §4.4）。
 
 常用开关：
@@ -211,7 +244,9 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.1 -Pus
 | `-SkipWebBuild` | 跳过 `npm run build` |
 | `-NoTag` | 不创建 tag（不触发 CI 发布；只更新远端 main 用） |
 | `-ForceTag` | 同名 tag 已存在时强制重建（会触发 CI 重跑） |
-| `-DryRun` | 只打印将要执行的动作（含将归档/将重写测试报告），不写文件/不提交 |
+| `-SkipLocalVerify` | 跳过 `.local-verify.json` 本地使用验证指纹校验（仅在本地验证不可用时应急，不建议） |
+| `-SkipDailyLimit` | 跳过“每天只发布一个版本号”校验（默认当天已有其他版本 tag 时拒绝） |
+| `-DryRun` | 只打印将要执行的动作（含本地验证/每日约束检查结果、将归档/将重写测试报告），不写文件/不提交 |
 
 ### 4.3 手动发布（脚本不可用时）
 
@@ -380,6 +415,8 @@ https://github.com/sljssboli/weld-problem-ledger/releases/download/v<X.Y.Z>/Prob
 
 ## 7. 发布检查清单
 
+- [ ] 已运行 `scripts\local-run.ps1` 并用最新构建在本地（真实数据目录）完成使用验证，`.local-verify.json` 指纹与当前代码一致
+- [ ] 今天尚未发布过其他版本 tag（每天只发布一个版本号；发版脚本会校验）
 - [ ] 版本号四处一致（`mobile/pubspec.yaml`、`mobile/lib/globals.dart`、`server/ProblemLedger.Server.csproj`、`web/package.json`）
 - [ ] `npm run build` 已执行，`server/wwwroot/index.html` 已更新
 - [ ] `dotnet test` 通过；`flutter analyze` 无 issues；`flutter test` 通过

@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using ClosedXML.Excel;
 using Microsoft.Data.Sqlite;
 using ProblemLedger.Server.Domain;
@@ -132,24 +131,25 @@ public class ReportServiceTests : IDisposable
     }
 
     [Fact]
-    public void GenerateFaultExcel_SplitsSheetsByDayAndShift_AndMapsFields()
+    public void GenerateFaultExcel_SplitsSheetsByDayShiftAndLine_AndMapsFields()
     {
         Add("白班气缸信号闪断", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:15:00+08:00");
         Add("夜班焊枪故障", "line-cabin", "机舱-02", "own-other", "2026-12-24T21:00:00+08:00", null, "open");
         Add("次日来料不良", "line-cabin", "机舱-01", "own-part", "2026-12-25T09:00:00+08:00", "2026-12-25T09:05:00+08:00");
 
         var (content, fileName, contentType) = _reports.GenerateFaultExcel(
-            new RecordFilter { LineId = "line-cabin", PageSize = 100000 }, "admin", splitByLine: false);
+            new RecordFilter { LineId = "line-cabin", PageSize = 100000 }, "admin");
 
         Assert.Equal(FaultReportExcel.XlsxContentType, contentType);
         Assert.StartsWith("故障记录汇报表_机舱线_", fileName);
         Assert.EndsWith(".xlsx", fileName);
 
         using var wb = Load(content);
-        Assert.Equal(new[] { "2026.12.24白班", "2026.12.24夜班", "2026.12.25白班" }, wb.Worksheets.Select(x => x.Name).ToArray());
+        Assert.Equal(new[] { "2026.12.24白班-机舱线", "2026.12.24夜班-机舱线", "2026.12.25白班-机舱线" },
+            wb.Worksheets.Select(x => x.Name).ToArray());
 
-        var day = wb.Worksheet("2026.12.24白班");
-        Assert.Equal("机舱线故障记录表2026.12.24", day.Cell(1, 1).GetString());
+        var day = wb.Worksheet("2026.12.24白班-机舱线");
+        Assert.Equal("机舱线故障记录表2026.12.24白班", day.Cell(1, 1).GetString());
         Assert.Equal("机舱-01", day.Cell(3, 2).GetString());
         Assert.Equal("白班气缸信号闪断", day.Cell(3, 3).GetString());
         Assert.Equal("处理:白班气缸信号闪断", day.Cell(3, 4).GetString());
@@ -158,6 +158,7 @@ public class ReportServiceTests : IDisposable
         Assert.Equal(15, day.Cell(3, 7).GetValue<int>());
         Assert.Equal("已完成", day.Cell(3, 8).GetString());
         Assert.Equal("机械故障", day.Cell(3, 9).GetString());
+        Assert.Equal("10:00–10:15", day.Cell(3, 10).GetString());
 
         // 分类统计：预设 7 项故障分类（模板同款），开动率排除“吃饭+休息”“其他”
         Assert.Equal(new[] { "机械故障", "电气故障", "机器人故障", "板件原因", "人为故障", "吃饭+休息", "其他" },
@@ -171,76 +172,85 @@ public class ReportServiceTests : IDisposable
         Assert.NotEmpty(day.DataValidations);
         Assert.Single(day.Pictures);
 
-        var night = wb.Worksheet("2026.12.24夜班");
+        var night = wb.Worksheet("2026.12.24夜班-机舱线");
+        Assert.Equal("机舱线故障记录表2026.12.24夜班", night.Cell(1, 1).GetString());
         Assert.Equal("夜班焊枪故障", night.Cell(3, 3).GetString());
         Assert.Equal("未完成", night.Cell(3, 8).GetString());
         Assert.True(night.Cell(3, 7).IsEmpty());
         Assert.Equal("其他", night.Cell(3, 9).GetString());
+        Assert.Equal("21:00", night.Cell(3, 10).GetString());
     }
 
     [Fact]
-    public void GenerateFaultExcel_SplitByLine_ReturnsZipWithOneWorkbookPerLine()
+    public void GenerateFaultExcel_DecouplesLinesIntoOwnSheets_InMasterLineOrder()
     {
         Add("机舱线故障", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
         Add("主线故障", "line-main", "主线-03", "own-part", "2026-12-24T11:00:00+08:00", "2026-12-24T11:20:00+08:00");
+        Add("下部线故障", "line-underbody", "下部-01", "own-electrical", "2026-12-24T09:00:00+08:00", "2026-12-24T09:05:00+08:00");
 
-        var (content, fileName, contentType) = _reports.GenerateFaultExcel(new RecordFilter(), "admin", splitByLine: true);
-
-        Assert.Equal(FaultReportExcel.ZipContentType, contentType);
-        Assert.StartsWith("故障记录汇报表_按线体_", fileName);
-        Assert.EndsWith(".zip", fileName);
-
-        using var zip = new ZipArchive(new MemoryStream(content), ZipArchiveMode.Read);
-        var names = zip.Entries.Select(e => e.FullName).OrderBy(x => x).ToArray();
-        Assert.Equal(2, names.Length);
-        Assert.Contains(names, n => n.Contains("机舱线") && n.EndsWith(".xlsx"));
-        Assert.Contains(names, n => n.Contains("主线") && n.EndsWith(".xlsx"));
-
-        foreach (var entry in zip.Entries)
-        {
-            using var es = entry.Open();
-            using var ms = new MemoryStream();
-            es.CopyTo(ms);
-            using var wb = Load(ms.ToArray());
-            Assert.Single(wb.Worksheets);
-            var ws = wb.Worksheet(1);
-            Assert.Equal("2026.12.24白班", ws.Name);
-            var expectCabin = entry.FullName.Contains("机舱线");
-            Assert.Equal(expectCabin, ws.Cell(3, 2).GetString() == "机舱-01");
-            Assert.True(ws.Cell(4, 3).IsEmpty());
-        }
-    }
-
-    [Fact]
-    public void GenerateFaultExcel_SplitByLineWithSingleLine_ReturnsXlsxDirectly()
-    {
-        Add("机舱线故障", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
-
-        var (content, fileName, contentType) = _reports.GenerateFaultExcel(
-            new RecordFilter { LineId = "line-cabin" }, "admin", splitByLine: true);
-
-        Assert.Equal(FaultReportExcel.XlsxContentType, contentType);
-        Assert.Contains("机舱线", fileName);
-        Assert.EndsWith(".xlsx", fileName);
-        using var wb = Load(content);
-        Assert.Single(wb.Worksheets);
-    }
-
-    [Fact]
-    public void GenerateFaultExcel_WithoutSplitByLine_CombinesAllLinesInDaySheet()
-    {
-        Add("机舱线故障", "line-cabin", "机舱-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
-        Add("主线故障", "line-main", "主线-03", "own-part", "2026-12-24T11:00:00+08:00", "2026-12-24T11:20:00+08:00");
-
-        var (content, fileName, contentType) = _reports.GenerateFaultExcel(new RecordFilter(), "admin", splitByLine: false);
+        var (content, fileName, contentType) = _reports.GenerateFaultExcel(new RecordFilter(), "admin");
 
         Assert.Equal(FaultReportExcel.XlsxContentType, contentType);
         Assert.Contains("全部线体", fileName);
         using var wb = Load(content);
-        var ws = wb.Worksheet("2026.12.24白班");
-        Assert.Equal("焊装现场问题故障记录表2026.12.24", ws.Cell(1, 1).GetString());
-        Assert.Equal("机舱-01", ws.Cell(3, 2).GetString());
-        Assert.Equal("主线-03", ws.Cell(4, 2).GetString());
+
+        // 同一业务日期/班次下按主数据线体顺序拆成独立页，每页只含该线体当班故障
+        Assert.Equal(new[] { "2026.12.24白班-机舱线", "2026.12.24白班-下部线", "2026.12.24白班-主线" },
+            wb.Worksheets.Select(x => x.Name).ToArray());
+
+        var cabin = wb.Worksheet("2026.12.24白班-机舱线");
+        Assert.Equal("机舱线故障记录表2026.12.24白班", cabin.Cell(1, 1).GetString());
+        Assert.Equal("机舱-01", cabin.Cell(3, 2).GetString());
+        Assert.Equal("机舱线故障", cabin.Cell(3, 3).GetString());
+        Assert.True(cabin.Cell(4, 3).IsEmpty());
+
+        var underbody = wb.Worksheet("2026.12.24白班-下部线");
+        Assert.Equal("下部线故障记录表2026.12.24白班", underbody.Cell(1, 1).GetString());
+        Assert.Equal("下部-01", underbody.Cell(3, 2).GetString());
+        Assert.True(underbody.Cell(4, 3).IsEmpty());
+
+        var main = wb.Worksheet("2026.12.24白班-主线");
+        Assert.Equal("主线故障记录表2026.12.24白班", main.Cell(1, 1).GetString());
+        Assert.Equal("主线-03", main.Cell(3, 2).GetString());
+        Assert.True(main.Cell(4, 3).IsEmpty());
+
+        // 每页底部保留该线体当班的产量/开动率统计（页内独立公式，手工填写生产时间后自动算开动率）
+        foreach (var ws in new[] { cabin, underbody, main })
+        {
+            Assert.Equal("当日总生产时间（小时）", ws.Cell(19, 2).GetString());
+            Assert.Equal("单班总产量（台）", ws.Cell(19, 6).GetString());
+            Assert.Equal("开动率", ws.Cell(30, 2).GetString());
+            Assert.Contains("SUM(C22,C23,C24,C25,C26)", ws.Cell(30, 3).FormulaA1);
+            Assert.Contains("D19*60", ws.Cell(30, 3).FormulaA1);
+        }
+        Assert.Equal("SUMIF(I3:I18,B25,G3:G18)", main.Cell(25, 3).FormulaA1);
+    }
+
+    [Fact]
+    public void GenerateFaultExcel_UsesCurrentLineName_AndSeparatesUnassignedLine()
+    {
+        Add("改名前故障", "line-underbody", "下部-01", "own-mechanical", "2026-12-24T10:00:00+08:00", "2026-12-24T10:10:00+08:00");
+        var lines = _master.GetLines(includeInactive: true);
+        lines.First(l => l.Id == "line-underbody").Name = "下部线（新）";
+        _master.SaveMasterData(new MasterDataInput { Lines = lines }, "admin");
+        Add("改名后故障", "line-underbody", "下部-02", "own-electrical", "2026-12-24T11:00:00+08:00", "2026-12-24T11:10:00+08:00");
+        Add("无线体故障", "", "散工位", "own-human", "2026-12-24T12:00:00+08:00", "2026-12-24T12:05:00+08:00");
+
+        var (content, _, _) = _reports.GenerateFaultExcel(new RecordFilter(), "admin");
+
+        using var wb = Load(content);
+        // 线体按 ID 归并：改名前后的记录落在同一页并使用当前主数据名称；未填线体的记录单独成页
+        Assert.Equal(new[] { "2026.12.24白班-下部线（新）", "2026.12.24白班-未指定线体" },
+            wb.Worksheets.Select(x => x.Name).ToArray());
+
+        var renamed = wb.Worksheet("2026.12.24白班-下部线（新）");
+        Assert.Equal("下部线（新）故障记录表2026.12.24白班", renamed.Cell(1, 1).GetString());
+        Assert.Equal("改名前故障", renamed.Cell(3, 3).GetString());
+        Assert.Equal("改名后故障", renamed.Cell(4, 3).GetString());
+
+        var unassigned = wb.Worksheet("2026.12.24白班-未指定线体");
+        Assert.Equal("焊装现场问题故障记录表2026.12.24白班", unassigned.Cell(1, 1).GetString());
+        Assert.Equal("散工位", unassigned.Cell(3, 2).GetString());
     }
 
     [Fact]
@@ -252,10 +262,10 @@ public class ReportServiceTests : IDisposable
                 $"2026-12-24T10:{i:00}:00+08:00", $"2026-12-24T10:{i:00}:00+08:00");
         }
 
-        var (content, _, _) = _reports.GenerateFaultExcel(new RecordFilter { LineId = "line-cabin" }, "admin", splitByLine: false);
+        var (content, _, _) = _reports.GenerateFaultExcel(new RecordFilter { LineId = "line-cabin" }, "admin");
 
         using var wb = Load(content);
-        var ws = wb.Worksheet("2026.12.24白班");
+        var ws = wb.Worksheet("2026.12.24白班-机舱线");
         // 数据行 3..22（20 行），合计行 23，分类统计 26..32，开动率 34
         Assert.Equal("故障19", ws.Cell(22, 3).GetString());
         Assert.Equal("当日总生产时间（小时）", ws.Cell(23, 2).GetString());
@@ -269,7 +279,7 @@ public class ReportServiceTests : IDisposable
     public void GenerateFaultExcel_NoRecords_ProducesPlaceholderSheet()
     {
         var (content, _, contentType) = _reports.GenerateFaultExcel(
-            new RecordFilter { DateFrom = "2030-01-01", DateTo = "2030-01-02" }, "admin", splitByLine: false);
+            new RecordFilter { DateFrom = "2030-01-01", DateTo = "2030-01-02" }, "admin");
 
         Assert.Equal(FaultReportExcel.XlsxContentType, contentType);
         using var wb = Load(content);

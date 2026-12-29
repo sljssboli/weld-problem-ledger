@@ -15,6 +15,8 @@
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 2.0.3 -Push -Message "feat: ..." -Notes "- 新增 xxx`n- 修复 yyy"
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Bump patch -Push
   发版要求：-Notes 写清楚本次改动（会写入提交正文并在 CI 生成 Release 后写入 Release 说明，供 APP/服务端更新提示展示）。
+  发版前必须先本地使用验证：运行 scripts\local-run.ps1 用最新构建 + 现有数据目录启动本机实例使用验证；
+  release.ps1 打 tag（分发版发布）前会校验 .local-verify.json 的源码指纹，并限制每天只发布一个版本号。
 #>
 param(
   [string]$Version,
@@ -27,11 +29,14 @@ param(
   [switch]$NoTag,
   [switch]$VerifyOnly,
   [switch]$DryRun,
-  [switch]$ForceTag
+  [switch]$ForceTag,
+  [switch]$SkipLocalVerify,
+  [switch]$SkipDailyLimit
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'source-fingerprint.ps1')
 $repoSlug = 'sljssboli/weld-problem-ledger'
 $coAuthor = 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
 $testReportPath = Join-Path $root 'docs\TEST_REPORT.md'
@@ -453,6 +458,77 @@ function Set-GitHubReleaseNotes([string]$TagName, [string]$Notes) {
   Write-Host "==> 未在等待时间内检测到 GitHub Release；请稍后在 Release 页面补充说明：`n$Notes"
 }
 
+function Test-LocalUsageVerified {
+  $fp = Get-ProblemLedgerSourceFingerprint -Root $root
+  $stampPath = Join-Path $root '.local-verify.json'
+  if (-not (Test-Path $stampPath)) {
+    return @{ Ok = $false; Fingerprint = $fp.Fingerprint; Reason = '未找到 .local-verify.json（尚未在本机用最新构建进行使用验证）' }
+  }
+  try {
+    $obj = (Read-FileText $stampPath).Text | ConvertFrom-Json
+  } catch {
+    return @{ Ok = $false; Fingerprint = $fp.Fingerprint; Reason = '本地验证记录 .local-verify.json 无法解析' }
+  }
+  if (-not $obj.fingerprint) {
+    return @{ Ok = $false; Fingerprint = $fp.Fingerprint; Reason = '本地验证记录缺少源码指纹' }
+  }
+  if ($obj.fingerprint -ne $fp.Fingerprint) {
+    $stampShort = ([string]$obj.fingerprint).Substring(0, [Math]::Min(12, ([string]$obj.fingerprint).Length))
+    return @{ Ok = $false; Fingerprint = $fp.Fingerprint; Reason = "本地验证后代码又有改动（验证记录指纹 $stampShort…，当前源码指纹 $($fp.Fingerprint.Substring(0, 12))…）" }
+  }
+  return @{ Ok = $true; Fingerprint = $fp.Fingerprint; VerifiedAt = $obj.verified_at; Pid = $obj.pid }
+}
+
+function Get-TodaysReleaseTags([string]$ExcludeTag) {
+  $today = (Get-Date).ToString('yyyy-MM-dd')
+  $found = New-Object System.Collections.Generic.List[string]
+
+  # 本机 release.ps1 打 tag 时写入的发布记录（轻量 tag 没有独立的创建时间，git creatordate 实际是提交时间，不能只靠 git 判断）
+  $historyPath = Join-Path $root '.release-tags.json'
+  if (Test-Path $historyPath) {
+    try {
+      $hist = (Read-FileText $historyPath).Text | ConvertFrom-Json
+      foreach ($h in @($hist)) {
+        if (-not $h.tag -or -not $h.at) { continue }
+        if (-not ([string]$h.at).StartsWith($today)) { continue }
+        if ($ExcludeTag -and $h.tag -eq $ExcludeTag) { continue }
+        if (-not $found.Contains([string]$h.tag)) { $found.Add([string]$h.tag) }
+      }
+    } catch { /* 记录损坏时按无记录处理，仍会检查 git tag */ }
+  }
+
+  $r = Invoke-Native -Exe 'git' -Arguments @('for-each-ref', '--format=%(refname:short)|%(creatordate:short)', 'refs/tags')
+  if ($r.ExitCode -eq 0) {
+    foreach ($line in ($r.Output -split "`n")) {
+      $t = $line.Trim()
+      if (-not $t) { continue }
+      $parts = $t -split '\|'
+      if ($parts.Count -lt 2) { continue }
+      if ($parts[1] -ne $today) { continue }
+      if ($ExcludeTag -and $parts[0] -eq $ExcludeTag) { continue }
+      if (-not $found.Contains($parts[0])) { $found.Add($parts[0]) }
+    }
+  }
+  return @($found)
+}
+
+function Add-ReleaseHistoryEntry([string]$Tag) {
+  $historyPath = Join-Path $root '.release-tags.json'
+  $list = New-Object System.Collections.Generic.List[object]
+  if (Test-Path $historyPath) {
+    try {
+      $hist = (Read-FileText $historyPath).Text | ConvertFrom-Json
+      foreach ($h in @($hist)) {
+        if ($h.tag) { $list.Add([ordered]@{ tag = [string]$h.tag; at = [string]$h.at }) }
+      }
+    } catch { /* 忽略损坏记录并重建 */ }
+  }
+  $now = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+  $existing = $list | Where-Object { $_['tag'] -eq $Tag } | Select-Object -First 1
+  if ($existing) { $existing['at'] = $now } else { $list.Add([ordered]@{ tag = $Tag; at = $now }) }
+  [IO.File]::WriteAllText($historyPath, (ConvertTo-Json @($list) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+}
+
 # ---------------- 主流程 ----------------
 
 if ($VerifyOnly) {
@@ -468,6 +544,34 @@ $current = Get-CurrentVersion
 $currentText = "$($current.Major).$($current.Minor).$($current.Patch)"
 $newVersion = Resolve-TargetVersion $current
 $newBuild = $current.Build + 1
+$tagName = "v$newVersion"
+
+if (-not $NoTag) {
+  if ($SkipLocalVerify) {
+    Write-Host '==> 已跳过本地使用验证检查（-SkipLocalVerify）'
+  } else {
+    $lv = Test-LocalUsageVerified
+    if (-not $lv.Ok) {
+      if ($DryRun) {
+        Write-Host "==> DryRun：本地使用验证未通过：$($lv.Reason)（正式执行会拒绝发布，请先运行 scripts\local-run.ps1）"
+      } else {
+        throw "发布分发版前必须先用最新代码在本地完成使用验证：$($lv.Reason)。请先运行 scripts\local-run.ps1 并在本机工作台使用验证，确认无问题后再发版；确需跳过请加 -SkipLocalVerify。"
+      }
+    } else {
+      Write-Host "==> 本地使用验证记录匹配：$($lv.VerifiedAt)（pid $($lv.Pid)）"
+    }
+  }
+  if (-not $SkipDailyLimit) {
+    $todayTags = @(Get-TodaysReleaseTags -ExcludeTag $tagName)
+    if ($todayTags.Count -gt 0) {
+      if ($DryRun) {
+        Write-Host "==> DryRun：今天已发布过版本 tag（$($todayTags -join '、')），正式执行会被每日单版本约束拦截（《版本发布约束口径》）"
+      } else {
+        throw "今天已发布过版本 tag（$($todayTags -join '、')）。按《版本发布约束口径》每天只发布一个版本号，避免不必要的资源浪费；确需再发请加 -SkipDailyLimit。"
+      }
+    }
+  }
+}
 
 if ($newVersion -ne $currentText) {
   Write-Host "==> 版本：$currentText+$($current.Build) -> $newVersion+$newBuild"
@@ -485,7 +589,6 @@ if (-not $SkipVerify) {
   Write-Host '==> 本地验证已跳过（-SkipVerify），docs\TEST_REPORT.md 保持原样'
 }
 
-$tagName = "v$newVersion"
 if ($DryRun) {
   $pushMode = if ($Push) { '将通过 git/API 推送' } else { '仅保留在本地（未加 -Push）' }
   $tagMode = if ($NoTag) { '不创建 tag（-NoTag）' } else { "将打 tag $tagName（并以此触发 CI 发布）" }
@@ -515,6 +618,7 @@ if (-not $NoTag) {
     if ($ForceTag) {
       Invoke-Native -Exe 'git' -Arguments @('tag', '-f', $tagName) | Out-Null
       Write-Host "==> tag $tagName 已强制重建"
+      Add-ReleaseHistoryEntry -Tag $tagName
     } else {
       Write-Host "==> 错误：tag $tagName 已存在。如需重建请加 -ForceTag，或换一个新版本号。"
       exit 1
@@ -523,6 +627,7 @@ if (-not $NoTag) {
     $t = Invoke-Native -Exe 'git' -Arguments @('tag', $tagName)
     if ($t.ExitCode -ne 0) { throw "git tag 失败：$($t.Output)" }
     Write-Host "==> 已打 tag：$tagName"
+    Add-ReleaseHistoryEntry -Tag $tagName
   }
 }
 

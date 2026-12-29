@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using ClosedXML.Excel;
 using ProblemLedger.Server.Domain;
 
@@ -185,69 +184,24 @@ public class ReportService
     }
 
     /// <summary>
-    /// 按「故障记录汇报表」模板导出：固定按业务日期/班次分页；<paramref name="splitByLine"/> 开启时每条线体单独一个 Excel
-    /// （多条线体时打包为 zip），关闭时所有线体合并为一本总表（仍按天分页）。
+    /// 按「故障记录汇报表」模板导出：每个「业务日期 + 班次 + 线体」单独一页（只含该线体当班故障），
+    /// 页面底部保留该线体的当日总生产时间 / 单班总产量 / 开动率统计。
     /// </summary>
-    public (byte[] Content, string FileName, string ContentType) GenerateFaultExcel(RecordFilter filter, string generatedBy, bool splitByLine)
+    public (byte[] Content, string FileName, string ContentType) GenerateFaultExcel(RecordFilter filter, string generatedBy)
     {
         var items = QueryAll(filter);
         var dateTag = $"{filter.DateFrom ?? "不限"}_{filter.DateTo ?? "不限"}";
-        var categories = _master.GetOwnershipOptions().Select(x => x.Name).ToList();
-        var note = BuildFaultNote(filter, generatedBy);
-
-        FaultReportExcel.Options MakeOptions(string titlePrefix) => new()
+        var options = new FaultReportExcel.Options
         {
-            TitlePrefix = titlePrefix,
-            Note = note,
-            Categories = categories
+            TitlePrefix = "焊装现场问题",
+            Note = BuildFaultNote(filter, generatedBy),
+            Categories = _master.GetOwnershipOptions().Select(x => x.Name).ToList(),
+            LineOrder = _master.GetLines(includeInactive: true).Select(x => x.Id).ToList()
         };
-
-        if (!splitByLine)
-        {
-            var lineName = string.IsNullOrWhiteSpace(filter.LineId) ? null : FindLineName(filter.LineId);
-            var content = FaultReportExcel.Build(items, MakeOptions(lineName ?? "焊装现场问题"));
-            var tag = lineName != null ? SafeFileName(lineName) : "全部线体";
-            return (content, $"故障记录汇报表_{tag}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
-        }
-
-        var lineGroups = items
-            .GroupBy(x => x.LineId ?? "")
-            .OrderBy(g => LineSortOrder(g.Key))
-            .Select(g => new
-            {
-                LineId = g.Key,
-                LineName = ResolveLineName(g.Key, g.First().LineNameSnapshot),
-                Records = g.ToList()
-            })
-            .ToList();
-
-        if (lineGroups.Count == 0)
-        {
-            var lineName = string.IsNullOrWhiteSpace(filter.LineId) ? null : FindLineName(filter.LineId);
-            var content = FaultReportExcel.Build(items, MakeOptions(lineName ?? "焊装现场问题"));
-            var tag = lineName != null ? SafeFileName(lineName) : "全部线体";
-            return (content, $"故障记录汇报表_{tag}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
-        }
-
-        if (lineGroups.Count == 1)
-        {
-            var only = lineGroups[0];
-            var content = FaultReportExcel.Build(only.Records, MakeOptions(only.LineName));
-            return (content, $"故障记录汇报表_{SafeFileName(only.LineName)}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
-        }
-
-        using var zipMs = new MemoryStream();
-        using (var zip = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var g in lineGroups)
-            {
-                var content = FaultReportExcel.Build(g.Records, MakeOptions(g.LineName));
-                var entry = zip.CreateEntry($"故障记录汇报表_{SafeFileName(g.LineName)}_{dateTag}.xlsx", CompressionLevel.Optimal);
-                using var es = entry.Open();
-                es.Write(content, 0, content.Length);
-            }
-        }
-        return (zipMs.ToArray(), $"故障记录汇报表_按线体_{dateTag}.zip", FaultReportExcel.ZipContentType);
+        var content = FaultReportExcel.Build(items, options);
+        var lineName = string.IsNullOrWhiteSpace(filter.LineId) ? null : FindLineName(filter.LineId);
+        var tag = lineName != null ? SafeFileName(lineName) : "全部线体";
+        return (content, $"故障记录汇报表_{tag}_{dateTag}.xlsx", FaultReportExcel.XlsxContentType);
     }
 
     private List<RecordRow> QueryAll(RecordFilter filter)
@@ -327,8 +281,8 @@ public class ReportService
             "说明：",
             $"1. 本表由焊装现场问题台账系统自动生成；生成时间：{now}；生成人：{generatedBy}。",
             $"2. 筛选条件：{string.Join("；", conditions)}；软删除记录不计入。",
-            "3. 每行对应一条台账记录（频次为 1）；“影响时间”单位为分钟，按记录的发生开始/结束时间计算；未填写结束时间的记录留空。",
-            "4. “状态”“类别”支持下拉选择，“类别”取自问题归属主数据；“当日总生产时间（小时）”“单班总产量（台）”请按现场实际填写，开动率自动计算。"
+            "3. 每页对应一个业务日期/班次/线体，只含该线体当班的故障记录；每行对应一条台账记录（频次为 1）；“影响时间”单位为分钟，按记录的发生开始/结束时间计算；未填写结束时间的记录留空。",
+            "4. “状态”“类别”支持下拉选择，“类别”取自问题归属主数据；每页的“当日总生产时间（小时）”“单班总产量（台）”为该线体当班数据，请按现场实际填写，开动率自动计算。"
         });
     }
 

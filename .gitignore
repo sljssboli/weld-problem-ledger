@@ -42,5 +42,7 @@ appsettings.Production.json
 # 本地工具与临时文件
 .tools/
 node_modules/
+.local-verify.json
+.release-tags.json
 .DS_Store
 Thumbs.db

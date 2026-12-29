@@ -5,24 +5,24 @@ using ProblemLedger.Server.Domain;
 namespace ProblemLedger.Server.Services;
 
 /// <summary>
-/// 「故障记录汇报表」Excel 生成器：每个业务日期/班次单独一页（按天分页），版式与现场提供的模板一致。
+/// 「故障记录汇报表」Excel 生成器：每个业务日期/班次/线体单独一页（不同线体的故障信息解耦成独立页），版式与现场提供的模板一致。
 /// </summary>
 public static class FaultReportExcel
 {
     public const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    public const string ZipContentType = "application/zip";
 
     private const int MinDataRows = 16;
     private const int ColumnCount = 10;
     private const string LogoResourceName = "Templates/logo.jpg";
     private const string UnknownDate = "未分类";
+    private const string UnassignedLine = "未指定线体";
 
     private static readonly XLColor HighlightFill = XLColor.FromHtml("#C6D9F1");
     private static readonly XLColor LabelRed = XLColor.FromHtml("#C00000");
     private static readonly string[] DefaultCategories = { "机械故障", "电气故障", "机器人故障", "板件原因", "人为故障", "吃饭+休息", "其他" };
     private static readonly string[] StatusOptions = { "已完成", "已完成待验证", "未完成" };
     private static readonly string[] Headers = { "序号", "区域", "故障现象", "处理方法", "原因描述", "频次", "影响时间", "状态", "类别", "备注" };
-    private static readonly double[] ColumnWidths = { 4.8, 10.6, 41.9, 23.1, 33.3, 6.5, 9.0, 12.8, 12.1, 6.1 };
+    private static readonly double[] ColumnWidths = { 4.8, 10.6, 41.9, 23.1, 33.3, 6.5, 9.0, 12.8, 12.1, 12.0 };
     private static readonly byte[] LogoBytes = LoadLogo();
 
     public sealed class Options
@@ -30,16 +30,15 @@ public static class FaultReportExcel
         public string TitlePrefix { get; init; } = "焊装现场问题";
         public string Note { get; init; } = "";
         public IReadOnlyList<string> Categories { get; init; } = DefaultCategories;
+        /// <summary>主数据线体 ID 顺序（同一日期/班次内按该顺序排页；未列出的线体排在最后按名称排序）。</summary>
+        public IReadOnlyList<string> LineOrder { get; init; } = Array.Empty<string>();
     }
 
     public static byte[] Build(IReadOnlyList<RecordRow> records, Options options)
     {
         using var wb = new XLWorkbook();
         var categories = NormalizeCategories(options.Categories, records);
-        var groups = records
-            .GroupBy(r => new SheetKey(DateKey(r), (r.ShiftName ?? "").Trim()))
-            .OrderBy(g => g.Min(SortKey), StringComparer.Ordinal)
-            .ToList();
+        var groups = GroupSheets(records, options);
 
         if (groups.Count == 0)
         {
@@ -51,15 +50,50 @@ public static class FaultReportExcel
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var g in groups)
             {
-                var ws = wb.Worksheets.Add(UniqueSheetName(g.Key, usedNames));
-                var title = TitlePrefixOf(options) + "故障记录表" + DateForTitle(g.Key.DateKey);
-                FillSheet(ws, title, g.OrderBy(SortKey, StringComparer.Ordinal).ToList(), categories, options.Note);
+                var ws = wb.Worksheets.Add(UniqueSheetName(g.Key, g.LineName, usedNames));
+                FillSheet(ws, TitleFor(g.Key, g.LineName, options), g.Records, categories, options.Note);
             }
         }
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
+    }
+
+    private static List<SheetGroup> GroupSheets(IReadOnlyList<RecordRow> records, Options options)
+    {
+        var groups = records
+            .GroupBy(r => new SheetKey(DateKey(r), (r.ShiftName ?? "").Trim(), LineKeyOf(r)))
+            .Select(g =>
+            {
+                var ordered = g.OrderBy(SortKey, StringComparer.Ordinal).ToList();
+                return new SheetGroup(g.Key, LineNameOf(ordered), ordered);
+            })
+            .ToList();
+        if (groups.Count == 0) return groups;
+
+        // 页序：先按业务日期/班次（同一日期班次取最早记录时间），再按主数据线体顺序，最后按线体名称
+        var shiftRank = groups
+            .GroupBy(g => g.Key.ShiftOrderKey, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(x => SortKey(x.Records[0])), StringComparer.Ordinal);
+        var lineRank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < options.LineOrder.Count; i++)
+        {
+            var id = (options.LineOrder[i] ?? "").Trim();
+            if (id.Length > 0 && !lineRank.ContainsKey(id)) lineRank[id] = i;
+        }
+        return groups
+            .OrderBy(g => shiftRank[g.Key.ShiftOrderKey], StringComparer.Ordinal)
+            .ThenBy(g => lineRank.TryGetValue(g.Key.LineKey, out var idx) ? idx : int.MaxValue)
+            .ThenBy(g => g.LineName, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static string TitleFor(SheetKey key, string lineName, Options options)
+    {
+        var prefix = lineName == UnassignedLine ? TitlePrefixOf(options) : lineName;
+        var title = prefix + "故障记录表" + DateForTitle(key.DateKey);
+        return key.ShiftName.Length > 0 ? title + key.ShiftName : title;
     }
 
     private static byte[] LoadLogo()
@@ -118,6 +152,7 @@ public static class FaultReportExcel
             if (minutes.HasValue) ws.Cell(row, 7).Value = minutes.Value;
             SetText(ws.Cell(row, 8), r.Status == "closed" ? "已完成" : "未完成");
             SetText(ws.Cell(row, 9), r.OwnershipName);
+            SetText(ws.Cell(row, 10), TimeRangeText(r));
         }
         StyleGrid(ws.Range(dataStart, 1, dataEnd, ColumnCount));
         ws.Range(dataStart, 3, dataEnd, 5).Style.Alignment.WrapText = true;
@@ -251,6 +286,15 @@ public static class FaultReportExcel
         return (int)Math.Round(minutes, MidpointRounding.AwayFromZero);
     }
 
+    // 备注列写发生时间段 “HH:mm–HH:mm”（服务端本地时间）；未填结束时间只写开始时间
+    private static string TimeRangeText(RecordRow r)
+    {
+        if (!TimeUtil.TryParseIso(r.OccurredStart, out var start)) return "";
+        var startText = TimeUtil.ToServerLocal(start).ToString("HH:mm");
+        if (!TimeUtil.TryParseIso(r.OccurredEnd, out var end)) return startText;
+        return startText + "–" + TimeUtil.ToServerLocal(end).ToString("HH:mm");
+    }
+
     private static List<string> NormalizeCategories(IReadOnlyList<string> master, IReadOnlyList<RecordRow> records)
     {
         var list = new List<string>();
@@ -281,6 +325,23 @@ public static class FaultReportExcel
 
     private static string DateForTitle(string dateKey) => dateKey == UnknownDate ? "" : dateKey.Replace('-', '.');
 
+    private static string LineKeyOf(RecordRow r) => (r.LineId ?? "").Trim();
+
+    // 线体按当前主数据名显示（记录里的 LineName 由查询按当前主线体名填充），主数据缺失才回退历史快照/ID。
+    private static string LineNameOf(IReadOnlyList<RecordRow> records)
+    {
+        foreach (var r in records)
+        {
+            if (!string.IsNullOrWhiteSpace(r.LineName)) return r.LineName!.Trim();
+        }
+        foreach (var r in records)
+        {
+            if (!string.IsNullOrWhiteSpace(r.LineNameSnapshot)) return r.LineNameSnapshot!.Trim();
+        }
+        var lineId = LineKeyOf(records[0]);
+        return lineId.Length > 0 ? lineId : UnassignedLine;
+    }
+
     private static string SortKey(RecordRow r)
     {
         if (!string.IsNullOrWhiteSpace(r.OccurredStart) && TimeUtil.TryParseIso(r.OccurredStart, out var start))
@@ -288,10 +349,17 @@ public static class FaultReportExcel
         return (r.BusinessDate ?? "") + " 00:00:00";
     }
 
-    private static string UniqueSheetName(SheetKey key, HashSet<string> used)
+    private static string UniqueSheetName(SheetKey key, string lineName, HashSet<string> used)
     {
         var raw = key.DateKey == UnknownDate ? "未分类" : key.DateKey.Replace('-', '.');
         if (key.ShiftName.Length > 0) raw += key.ShiftName;
+        var rawLength = raw.Length;
+        if (lineName.Length > 0)
+        {
+            // 页名上限 31 字：优先保留线体名，必要时截断线体名而不是丢掉线体标识
+            var maxLineLength = Math.Max(1, 31 - rawLength - 1);
+            raw += "-" + (lineName.Length > maxLineLength ? lineName[..maxLineLength] : lineName);
+        }
         var name = SanitizeSheetName(raw);
         if (name.Length == 0) name = "Sheet";
         if (used.Add(name)) return name;
@@ -310,22 +378,29 @@ public static class FaultReportExcel
         return name.Length > 31 ? name[..31] : name;
     }
 
+    private sealed record SheetGroup(SheetKey Key, string LineName, List<RecordRow> Records);
+
     private struct SheetKey : IEquatable<SheetKey>
     {
-        public SheetKey(string dateKey, string shiftName)
+        public SheetKey(string dateKey, string shiftName, string lineKey)
         {
             DateKey = dateKey;
             ShiftName = shiftName;
+            LineKey = lineKey;
         }
 
         public string DateKey { get; }
         public string ShiftName { get; }
+        public string LineKey { get; }
+        public string ShiftOrderKey => DateKey + "\u001F" + ShiftName;
 
         public bool Equals(SheetKey other) =>
             string.Equals(DateKey, other.DateKey, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(ShiftName, other.ShiftName, StringComparison.OrdinalIgnoreCase);
+            string.Equals(ShiftName, other.ShiftName, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(LineKey, other.LineKey, StringComparison.OrdinalIgnoreCase);
 
         public override bool Equals(object? obj) => obj is SheetKey other && Equals(other);
-        public override int GetHashCode() => HashCode.Combine(DateKey.ToUpperInvariant(), ShiftName.ToUpperInvariant());
+        public override int GetHashCode() =>
+            HashCode.Combine(DateKey.ToUpperInvariant(), ShiftName.ToUpperInvariant(), LineKey.ToUpperInvariant());
     }
 }

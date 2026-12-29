@@ -6,7 +6,6 @@ import { Modal, useToast, errMsg } from './common';
 export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFilter: RecordFilter; selected: RecordRow | null; onClose: () => void }) {
   const toast = useToast();
   const [template, setTemplate] = useState<'standard' | 'fault'>('standard');
-  const [splitByLine, setSplitByLine] = useState(false);
   const [reportType, setReportType] = useState('日报');
   const [dateFrom, setDateFrom] = useState(defaultFilter.date_from ?? '');
   const [dateTo, setDateTo] = useState(defaultFilter.date_to ?? '');
@@ -33,17 +32,12 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
   const dateToLabel = dateTo || '不限';
   const shiftLabel = shiftId ? (master?.shifts.find((s) => s.id === shiftId)?.name ?? shiftId) : '全部班次';
   const lineLabel = lineId ? (master?.lines.find((l) => l.id === lineId)?.name ?? lineId) : '全部线体';
-  const zipByLine = isFault && splitByLine && !lineId;
   const fileNamePreview = !isFault
     ? `焊装问题台账_${dateFromLabel}_${dateToLabel}_${shiftLabel}_${lineLabel}.xlsx`
-    : zipByLine
-      ? `故障记录汇报表_按线体_${dateFromLabel}_${dateToLabel}.zip`
-      : `故障记录汇报表_${safeName(lineLabel)}_${dateFromLabel}_${dateToLabel}.xlsx`;
+    : `故障记录汇报表_${safeName(lineLabel)}_${dateFromLabel}_${dateToLabel}.xlsx`;
   const nameRule = !isFault
     ? '焊装问题台账_{业务日期起}_{业务日期止}_{班次}_{线体}.xlsx'
-    : zipByLine
-      ? '每条线体：故障记录汇报表_{线体}_{业务日期起}_{业务日期止}.xlsx（仅一条线体有数据时直接输出该 .xlsx）；多条线体打包：故障记录汇报表_按线体_{业务日期起}_{业务日期止}.zip'
-      : '故障记录汇报表_{线体}_{业务日期起}_{业务日期止}.xlsx（按筛选线体命名；未选线体时为“全部线体”）';
+    : '故障记录汇报表_{线体}_{业务日期起}_{业务日期止}.xlsx（按筛选线体命名；未选线体时为“全部线体”）';
 
   const runPreview = async () => {
     setBusy(true); setError(null);
@@ -59,8 +53,7 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
       const res = await api.raw('/api/admin/reports', 'POST', {
         filter,
         report_type: reportType,
-        template: isFault ? 'fault' : 'standard',
-        split_by_line: isFault && splitByLine
+        template: isFault ? 'fault' : 'standard'
       });
       const blob = await res.blob();
       const cd = res.headers.get('Content-Disposition') ?? '';
@@ -71,7 +64,7 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
       const a = document.createElement('a');
       a.href = url; a.download = fileName; a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast.push(isFault && splitByLine ? '导出成功（按线体打包为 zip），请在浏览器下载目录查看' : '导出成功，请在浏览器下载目录查看', 'success');
+      toast.push('导出成功，请在浏览器下载目录查看', 'success');
     } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   };
 
@@ -90,14 +83,14 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
       {error && <div className="notice error">{error}</div>}
       <div className="notice info">
         {isFault
-          ? '使用「故障记录汇报表」模板：固定按业务日期/班次分页（每天每班一页），自动生成故障分类统计与开动率，列含 区域/故障现象/处理方法/原因描述/频次/影响时间/状态/类别/备注。软删除记录不计入。'
+          ? '使用「故障记录汇报表」模板：固定按业务日期/班次/线体分页（每天、每班、每条线体各一页，只含该线体当班故障），每页自动生成故障分类统计与开动率，列含 区域/故障现象/处理方法/原因描述/频次/影响时间/状态/类别/备注。软删除记录不计入。'
           : '导出内容与当前筛选条件一致，由服务端 ClosedXML 生成，包含“概览 / 线体汇总 / 问题明细 / 交接-未关闭 / 照片索引”工作表。软删除记录默认不计入。'}
       </div>
       <div className="field-row">
         <div className="field"><label>导出模板</label>
           <select value={template} onChange={(e) => setTemplate(e.target.value as 'standard' | 'fault')}>
             <option value="standard">标准台账报表（概览/汇总/明细）</option>
-            <option value="fault">故障记录汇报表（按天分页模板）</option>
+            <option value="fault">故障记录汇报表（按天/班次/线体分页模板）</option>
           </select>
         </div>
         {!isFault && (
@@ -109,23 +102,12 @@ export function RecordsExport({ defaultFilter, selected, onClose }: { defaultFil
       {isFault && (
         <div className="field-row">
           <div className="field">
-            <label>分页 / 分文件</label>
+            <label>分页</label>
             <label className="small gap8">
               <input type="checkbox" checked disabled />
-              按天分页（每天/每班一页，模板必需）
-            </label>
-            <label className="small gap8" style={{ marginLeft: 16 }}>
-              <input type="checkbox" checked={splitByLine} onChange={(e) => setSplitByLine(e.target.checked)} />
-              按线体分文件（每条线体单独一个 Excel，多条线体时打包为 zip）
+              按天/班次/线体分页（每天每班每条线体各一页，模板必需）
             </label>
           </div>
-        </div>
-      )}
-      {isFault && splitByLine && (
-        <div className="notice info">
-          {lineId
-            ? '已筛选线体：将只导出该线体的单个 Excel 文件。'
-            : '未筛选线体：将按线体分别生成 Excel 并打包为 zip；不勾选则所有线体导出为一张按天分页的总表。'}
         </div>
       )}
       <div className="field-row">

@@ -539,7 +539,7 @@ public static class ApiEndpoints
             var filter = body.Filter ?? new RecordFilter();
             if (string.Equals(body.Template, "fault", StringComparison.OrdinalIgnoreCase))
             {
-                var (faultContent, faultName, faultType) = reports.GenerateFaultExcel(filter, admin.ActorId, body.SplitByLine);
+                var (faultContent, faultName, faultType) = reports.GenerateFaultExcel(filter, admin.ActorId);
                 return Results.File(faultContent, faultType, faultName, enableRangeProcessing: false);
             }
             var (content, fileName) = reports.GenerateExcel(filter, admin.ActorId, body.ReportType ?? "日报", body.AiSummary);
@@ -867,8 +867,6 @@ public class ReportInput
     public RecordFilter? Filter { get; set; }
     public string? ReportType { get; set; }
     public string? AiSummary { get; set; }
-    /// <summary>standard（默认）| fault（故障记录汇报表模板：固定按天分页）。</summary>
+    /// <summary>standard（默认）| fault（故障记录汇报表模板：按业务日期/班次/线体分页）。</summary>
     public string? Template { get; set; }
-    /// <summary>模板导出时每条线体单独一个 Excel，多条线体时打包为 zip。</summary>
-    public bool SplitByLine { get; set; }
 }
