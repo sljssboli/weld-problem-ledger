@@ -126,6 +126,7 @@ public class WebServerHost
         builder.Services.AddSingleton<PhotoStore>(sp => new PhotoStore(_paths, _settings.MaxPhotoMb));
         builder.Services.AddSingleton<RecordsService>();
         builder.Services.AddSingleton<PhoneExportImportService>();
+        builder.Services.AddSingleton<TextLedgerWorkflowService>();
         builder.Services.AddSingleton<ReportService>();
         builder.Services.AddSingleton<AiService>();
         builder.Services.AddSingleton<UpdateService>();

@@ -615,6 +615,14 @@ public static class ApiEndpoints
             return Results.Json(dataDir.Reset(admin.ActorId));
         });
 
+        // ---------- 服务端预设工作流：文本台账补录（先预览，commit=true 才写库） ----------
+        app.MapPost("/api/admin/workflows/text-ledger", async (HttpContext ctx, SessionService sessions, TextLedgerWorkflowService workflow) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var body = await ReadJsonAsync<TextLedgerInput>(ctx);
+            return Results.Json(await workflow.RunAsync(body, admin.ActorId, ctx.RequestAborted));
+        });
+
         // ---------- 导入手机导出台账（zip） ----------
         // 请求体直接是 zip 字节流（application/octet-stream），?commit=true 才真正写库，默认只解析预览。
         app.MapPost("/api/admin/import/phone-export", async (HttpContext ctx, SessionService sessions, PhoneExportImportService importer) =>
