@@ -76,6 +76,7 @@ class LocalExportService {
       TextCellValue('发生开始'), TextCellValue('发生结束'), TextCellValue('状态'), TextCellValue('问题'),
       TextCellValue('简单分析'), TextCellValue('处理与解决'), TextCellValue('照片数'), TextCellValue('照片路径'),
       TextCellValue('记录人'), TextCellValue('上传状态'), TextCellValue('记录来源设备'), TextCellValue('记录ID'),
+      TextCellValue('线体ID'), TextCellValue('问题归属ID'),
     ]);
 
     photoIndex.appendRow([
@@ -126,6 +127,7 @@ class LocalExportService {
         IntCellValue(entry.photos.length), TextCellValue(paths.isEmpty ? '照片缺失' : paths.join('\n')),
         TextCellValue(r.operatorLabel), TextCellValue(_syncStatusLabel(r.syncStatus)),
         TextCellValue(deviceName), TextCellValue(r.id),
+        TextCellValue(r.lineId), TextCellValue(r.ownershipId),
       ]);
     }
 

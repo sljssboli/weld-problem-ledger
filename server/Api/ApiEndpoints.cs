@@ -615,6 +615,21 @@ public static class ApiEndpoints
             return Results.Json(dataDir.Reset(admin.ActorId));
         });
 
+        // ---------- 导入手机导出台账（zip） ----------
+        // 请求体直接是 zip 字节流（application/octet-stream），?commit=true 才真正写库，默认只解析预览。
+        app.MapPost("/api/admin/import/phone-export", async (HttpContext ctx, SessionService sessions, PhoneExportImportService importer) =>
+        {
+            var admin = RequireAdmin(ctx, sessions, requireCsrf: true);
+            var commit = ctx.Request.Query["commit"].FirstOrDefault() is "1" or "true" or "True";
+            var fileName = ctx.Request.Query["file_name"].FirstOrDefault();
+            var maxBody = PhoneExportImportService.MaxUploadBytes;
+            var sizeFeature = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (sizeFeature is { IsReadOnly: false }) sizeFeature.MaxRequestBodySize = maxBody + 1024 * 1024;
+            if (ctx.Request.ContentLength is { } contentLength && contentLength > maxBody)
+                throw new ApiException(413, ErrorCodes.ValidationError, $"压缩包超过上限 {maxBody / (1024 * 1024)} MB，请缩小手机端导出筛选范围后重试。");
+            return Results.Json(await importer.ImportAsync(ctx.Request.Body, fileName, admin.ActorId, commit, ctx.RequestAborted));
+        });
+
         // ---------- 备份 ----------
         app.MapPost("/api/admin/backup", (HttpContext ctx, SessionService sessions, AppPaths paths, Db db, SettingsService settings) =>
         {

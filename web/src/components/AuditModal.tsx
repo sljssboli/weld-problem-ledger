@@ -33,7 +33,7 @@ export function AuditModal({ onClose }: { onClose: () => void }) {
       <div className="toolbar-row">
         <label>对象类型 <select value={entityType} onChange={(e) => setEntityType(e.target.value)}>
           <option value="">全部</option><option value="record">record</option><option value="device">device</option>
-          <option value="master_data">master_data</option><option value="ai_provider">ai_provider</option><option value="backup">backup</option><option value="pairing_code">pairing_code</option>
+          <option value="master_data">master_data</option><option value="import">import</option><option value="ai_provider">ai_provider</option><option value="backup">backup</option><option value="pairing_code">pairing_code</option>
         </select></label>
         <input type="text" placeholder="操作类型（如 record.update）" value={action} onChange={(e) => setAction(e.target.value)} />
         <input type="text" placeholder="对象 ID" value={entityId} onChange={(e) => setEntityId(e.target.value)} />

@@ -120,6 +120,7 @@ export function sourceLabel(source: string | null | undefined): string {
     case 'mobile': return '手机';
     case 'pc_manual': return 'PC 手工';
     case 'pc_import_photo': return 'PC 补录照片';
+    case 'phone_export_import': return '手机导出导入';
     case 'camera': return '相机';
     case 'album': return '相册';
     default: return source ?? '';

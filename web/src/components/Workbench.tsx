@@ -11,6 +11,7 @@ import { RecordsExport } from './RecordsExport';
 import { MasterDataModal } from './MasterDataModal';
 import { AuditModal } from './AuditModal';
 import { ReclassifyModal } from './ReclassifyModal';
+import { PhoneExportImport } from './PhoneExportImport';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -53,6 +54,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
   const [showMaster, setShowMaster] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
   const [showExport, setShowExport] = useState(false);
+const [showPhoneImport, setShowPhoneImport] = useState(false);
   const [showDataDir, setShowDataDir] = useState(false);
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
@@ -529,6 +531,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
                 <RibbonButton icon="🧭" label="重新归类" onClick={() => selected && setReclassify(selected)} disabled={!selected} title="管理员人工更正业务日期/班次" />
                 <RibbonButton icon="📜" label="审计记录" onClick={() => setShowAudit(true)} />
                 <RibbonButton icon="🧰" label="主数据" onClick={() => setShowMaster(true)} />
+                <RibbonButton icon="📥" label="导入手机台账" onClick={() => setShowPhoneImport(true)} title="导入手机端「导出本机台账」zip（微信/飞书传来），识别并导入未上传的故障记录" />
                 <label className="small gap8" style={{ marginLeft: 4 }}>
                   <input type="checkbox" checked={!!filter.include_deleted} onChange={(e) => applyFilter({ ...filter, include_deleted: e.target.checked })} />
                   显示已删除
@@ -818,6 +821,7 @@ export function Workbench({ onLogout, serverName }: { onLogout: () => void; serv
         </Modal>
       )}
       {showExport && <RecordsExport defaultFilter={filter} selected={selectedLatest} onClose={() => setShowExport(false)} />}
+      {showPhoneImport && <PhoneExportImport onClose={() => setShowPhoneImport(false)} onImported={() => refresh()} />}
 
       {showPair && (
         <PairingModal

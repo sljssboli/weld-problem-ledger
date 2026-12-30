@@ -93,6 +93,7 @@ flutter build apk --release
 - 照片先传（`PUT /api/v1/photos/{sha256}`，内容寻址幂等）、记录后提交（`POST /api/v1/records`，版本乐观锁 + Idempotency-Key）。
 - 手机端任何联网动作由用户点击触发（查找服务器 / 检查服务器状态 / 上传待传记录），无后台扫描与自动同步。
 - 手机端离线导出 zip 与分享卡片（1080×1920，单次最多 5 张）不依赖服务器、不联网，只含本机记录。
+- 手机导出台账导入（现场人员提前下班、无法当面用手机上传时）：管理员在 PC 工作台「导入手机台账」选择经微信/飞书传来的 zip（`POST /api/admin/import/phone-export`，请求体为 zip 字节流，先预览后确认；`commit=true` 才写库）——服务端直接读 `台账.xlsx`「问题明细」与 `照片/{记录ID}/` 照片，按记录ID判重（服务器已存在的跳过，含已软删除；重复导入不产生重复记录）、草稿跳过；业务日期/班次由服务端按发生开始时间重算；线体/问题归属按 `线体ID`/`问题归属ID` 或名称匹配主数据（未匹配按未指定导入并在结果中提示）；导入记录来源标记 `phone_export_import`，逐条写 `record.create` 审计并另写一条 `import.phone_export` 汇总审计。
 - PC 端台账导出支持两种模板：标准报表（概览/线体汇总/问题明细/交接-未关闭/照片索引）与「故障记录汇报表」模板（`POST /api/admin/reports` 传 `template=fault`，固定按业务日期/班次/线体分页——每条线体当班单独一页、只含该线体故障，页底统计该线体的当日总生产时间/单班总产量/开动率；不同线体的故障信息不再混在同一页；备注列写该条记录的发生时间段 `HH:mm–HH:mm`，未填结束时间只写开始时间）。
 - 名称与统计口径：记录返回当前主数据名称 `lineName`/`stationName`（主数据行已不存在时回退历史快照 `lineNameSnapshot`/`stationNameSnapshot`）；PC 台账、报表页、打印与 Excel 导出都显示当前名称，并按线体 ID 归并统计（线体改名后历史记录随新名称显示/统计，不再按旧快照名拆成两组）；标准报表导出为筛选条件下全量记录（不受台账单页 500 条、服务端单页 1000 条限制）；线体汇总“工位数”为本期记录涉及的不同工位名称数。
 - 更新提示（GitHub Releases）：服务端启动时及每 6 小时访问 `api.github.com/repos/sljssboli/weld-problem-ledger/releases/latest` 并缓存（6 小时节流，离线/超时静默失败，可用 settings `update_enabled=0` 关闭、`update_repo` 改仓库）；PC 工作台顶部横幅/“检查更新”展示改动说明与 exe 下载；手机端经 `/api/v1/app-update?current_version=...` 查询服务端缓存（手机无需外网），启动时及每 6 小时自动提示、设置页可手动检查，下载 APK 走系统浏览器（同签名覆盖安装）。发版时用 `release.ps1 -Notes` 写清改动，`Release body` 即更新提示内容。
