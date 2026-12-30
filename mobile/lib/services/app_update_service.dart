@@ -7,6 +7,7 @@ import '../data/config_repository.dart';
 import '../data/db.dart';
 import '../globals.dart';
 import 'api_client.dart';
+import 'server_relocator.dart';
 
 class AppUpdateResult {
   final String currentVersion;
@@ -60,7 +61,7 @@ class AppUpdateService {
 
   Future<AppUpdateResult?> check({bool refresh = false, bool throwOnError = false}) async {
     try {
-      final m = await ApiClient.instance.appUpdate(refresh: refresh);
+      final m = await ServerRelocator.instance.runWithRelocate(() => ApiClient.instance.appUpdate(refresh: refresh));
       return AppUpdateResult.fromJson(m);
     } catch (e) {
       if (throwOnError) rethrow;

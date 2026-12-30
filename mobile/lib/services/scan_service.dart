@@ -7,6 +7,10 @@ import '../models/models.dart';
 import 'api_client.dart';
 import 'network_info.dart';
 
+class _ScanHandle {
+  bool cancelled = false;
+}
+
 class ScanProgress {
   final int checked;
   final int total;
@@ -17,23 +21,41 @@ class ScanProgress {
   const ScanProgress({required this.checked, required this.total, required this.current, required this.found, required this.tcpRefused, required this.nonSystem});
 }
 
-/// 手动扫描当前 WiFi 网段查找服务端。用户点击后才执行，可取消，不后台运行。
+/// 扫描当前 WiFi 网段查找服务端：用户点击“查找服务器”手动扫描，或由 ServerRelocator 在已配对服务器地址失效时自动调用。
 class ServerScanService {
   ServerScanService._();
   static final ServerScanService _instance = ServerScanService._();
   static ServerScanService get instance => _instance;
 
   final ValueNotifier<ScanProgress?> progress = ValueNotifier<ScanProgress?>(null);
-  bool _cancelled = false;
+  final Set<_ScanHandle> _active = {};
 
-  void cancel() => _cancelled = true;
+  void cancel() {
+    for (final h in _active) {
+      h.cancelled = true;
+    }
+  }
 
   /// 开始扫描。返回找到的候选列表。onProgress 在 UI 线程回调。
+  /// 手动扫描与后台自动找回可能同时进行，每次扫描持有自己的取消标记，互不影响。
   Future<ScanResult> scan({
     required int port,
     void Function(ScanProgress p)? onProgress,
   }) async {
-    _cancelled = false;
+    final handle = _ScanHandle();
+    _active.add(handle);
+    try {
+      return await _scan(handle, port: port, onProgress: onProgress);
+    } finally {
+      _active.remove(handle);
+    }
+  }
+
+  Future<ScanResult> _scan(
+    _ScanHandle handle, {
+    required int port,
+    void Function(ScanProgress p)? onProgress,
+  }) async {
     final net = await NetworkInfoService().currentNetwork();
     final wifi = net['wifi'] == true;
     final ip = (net['ip'] as String?) ?? '';
@@ -55,7 +77,7 @@ class ServerScanService {
 
     Future<void> worker() async {
       while (queue.isNotEmpty) {
-        if (_cancelled) return;
+        if (handle.cancelled) return;
         final host = queue.removeAt(0);
         final candidate = await _probeHost(host, port);
         checked++;

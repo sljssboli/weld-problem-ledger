@@ -11,6 +11,7 @@ import '../models/util.dart';
 import '../services/api_client.dart';
 import '../services/network_info.dart';
 import '../services/scan_service.dart';
+import '../services/server_relocator.dart';
 import '../services/upload_service.dart';
 
 class ServerScreen extends StatefulWidget {
@@ -242,11 +243,7 @@ class _ServerScreenState extends State<ServerScreen> {
     setState(() => _pairing = true);
     _snack('正在当前 WiFi 查找已配对服务器…');
     try {
-      final found = await ServerScanService.instance.locatePaired(
-        serverId: cfg.serverId!,
-        certFingerprint: cfg.certFingerprint,
-        port: cfg.port,
-      );
+      final found = await ServerRelocator.instance.relocate(force: true);
       if (found == null) {
         if (mounted) setState(() => _pairing = false);
         _snack('未在当前 WiFi 找到已配对服务器（配对信息仍保留，无需重新输入配对码）；请确认手机与服务器在同一 WiFi 网段。');
@@ -343,22 +340,26 @@ class _ServerScreenState extends State<ServerScreen> {
     }
   }
 
-  /// 检查服务器状态：同时核对主数据版本，版本变化时自动重新拉取（线体名称/问题归属等随之更新）。
+  /// 检查服务器状态：同时核对主数据版本，版本变化时自动重新拉取（线体名称/问题归属等随之更新）；
+  /// 原地址连不上时内部已按 server_id + 证书指纹自动找回服务器，这里只负责提示结果。
   Future<void> _checkServerStatus() async {
-    final res = await PreviewBus.refreshIfChanged();
+    final res = await PreviewBus.refreshIfChanged(forceRelocate: true);
+    if (!mounted) return;
+    setState(() {}); // 自动找回后服务器地址可能已变化，刷新展示
     switch (res.status) {
       case MasterSyncStatus.notPaired:
         _snack('尚未配对服务器');
       case MasterSyncStatus.updated:
         _snack('服务器在线，主数据已更新到 v${res.version}（线体/问题归属/班次已同步）');
-        if (mounted) setState(() { _configVersion = res.version; });
+        setState(() { _configVersion = res.version; });
         await _refreshPending();
       case MasterSyncStatus.unchanged:
         _snack('服务器在线，主数据已是最新（v${res.version}）');
       case MasterSyncStatus.failed:
         if (res.errorCode == 'CONNECTION_ERROR' || res.errorCode == 'TIMEOUT') {
-          _snack('原地址无法连接，正在当前 WiFi 查找已配对服务器…');
-          await _relocatePaired();
+          _snack('原地址无法连接，且未在当前 WiFi 找到已配对服务器（配对信息仍保留，无需配对码）；请确认手机与服务器在同一 WiFi 网段后重试。');
+        } else if (res.errorCode == 'UNAUTHORIZED') {
+          _snack('已找到服务器，但服务端已撤销本机配对，需要重新输入配对码。');
         } else {
           _snack('无法连接服务器：${res.errorMessage ?? '请确认服务端已启动且手机与服务器在同一 WiFi 网段'}');
         }
@@ -487,7 +488,7 @@ class _ServerScreenState extends State<ServerScreen> {
                     _kv('上次同步', _lastSync == null ? '从未' : fmtDateTime(parseIso(_lastSync))),
                     const Padding(
                       padding: EdgeInsets.only(top: 4),
-                      child: Text('配对信息长期保留：WiFi 断开重连后无需重新输入配对码；若服务器 IP 变化，点击下方“找回服务器”即可自动重连。', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      child: Text('配对信息长期保留：WiFi 断开重连后无需重新输入配对码；若服务器 IP 变化，APP 在启动、下拉刷新、上传或检查状态时会自动找回，也可点下方“找回服务器”手动找回。', style: TextStyle(fontSize: 12, color: Colors.grey)),
                     ),
                     const SizedBox(height: 8),
                     FilledButton.icon(

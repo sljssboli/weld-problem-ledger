@@ -12,7 +12,7 @@ import '../data/preview_bus.dart';
 import '../models/models.dart';
 import '../models/util.dart';
 import 'api_client.dart';
-import 'scan_service.dart';
+import 'server_relocator.dart';
 
 /// 上传任务：同一时间只允许一个；照片先传、记录后提交；每条任务结果写入本地。
 class UploadService {
@@ -107,29 +107,13 @@ class UploadService {
     }
   }
 
-  /// 已配对设备在 WiFi 重连后服务器 IP 可能变化：先尝试原地址，连不上时扫描当前网段并按 server_id + 证书指纹找回，无需配对码。
-  Future<Map<String, dynamic>> _presenceWithRelocate() async {
-    try {
-      return await ApiClient.instance.presence();
-    } on ApiException catch (e) {
-      if (e.code != 'CONNECTION_ERROR' && e.code != 'TIMEOUT') rethrow;
-      final cfg = ConfigRepository.instance.config;
-      if (cfg.serverId == null || cfg.serverId!.isEmpty) rethrow;
-      currentLabel.value = '原服务器地址无法连接，正在当前 WiFi 查找已配对服务器…';
-      final found = await ServerScanService.instance.locatePaired(
-        serverId: cfg.serverId!,
-        certFingerprint: cfg.certFingerprint,
-        port: cfg.port,
-      );
-      if (found == null) rethrow;
-      cfg.host = found.host;
-      cfg.port = found.port;
-      cfg.serverName = found.serverName;
-      await ConfigRepository.instance.saveConfig(cfg);
-      await ConfigRepository.instance.reload();
-      currentLabel.value = '已找到已配对服务器 ${found.host}:${found.port}，正在重试上传…';
-      return await ApiClient.instance.presence();
-    }
+  /// 已配对设备在 WiFi 重连后服务器 IP 可能变化：先尝试原地址，连不上时按 server_id + 证书指纹找回并重试，无需配对码。
+  Future<Map<String, dynamic>> _presenceWithRelocate() {
+    return ServerRelocator.instance.runWithRelocate(
+      () => ApiClient.instance.presence(),
+      onBeforeScan: () => currentLabel.value = '原服务器地址无法连接，正在当前 WiFi 查找已配对服务器…',
+      onRelocated: (found) => currentLabel.value = '已找到已配对服务器 ${found.host}:${found.port}，正在重试上传…',
+    );
   }
 
   Future<UploadItemResult> _uploadOne(Map<String, dynamic> row, RecordModel rec, Set<String> ownershipIds) async {

@@ -1,4 +1,5 @@
 import '../services/api_client.dart';
+import '../services/server_relocator.dart';
 import 'config_repository.dart';
 import 'db.dart';
 import 'master_cache.dart';
@@ -23,13 +24,17 @@ class PreviewBus {
 
   /// 联网核对服务端主数据版本（presence）：版本变化时自动拉取 bootstrap 并刷新本地缓存。
   /// 服务端改线体名称/问题归属等后，手机端在启动、回到前台、下拉刷新或点“检查服务器状态”时即可同步；
+  /// 原地址连不上（DHCP 换了服务器 IP / 换路由器）时自动按 server_id + 证书指纹找回并重试；[forceRelocate] 为手动检查时忽略自动找回冷却。
   /// 未配对或离线时静默返回 failed，不影响离线使用。
-  static Future<MasterSyncResult> refreshIfChanged() async {
+  static Future<MasterSyncResult> refreshIfChanged({bool forceRelocate = false}) async {
     final cfg = ConfigRepository.instance.config;
     final localVersion = cfg.configVersion;
     if (!cfg.isPaired) return MasterSyncResult(MasterSyncStatus.notPaired, localVersion);
     try {
-      final presence = await ApiClient.instance.presence();
+      final presence = await ServerRelocator.instance.runWithRelocate(
+        () => ApiClient.instance.presence(),
+        force: forceRelocate,
+      );
       final serverVersion = presence['config_version'] as int? ?? 0;
       if (serverVersion == localVersion) {
         if (cache == null) await reload();
@@ -39,8 +44,10 @@ class PreviewBus {
       await AppDb.instance.setMasterCache(boot);
       await reload();
       final newVersion = (boot['config_version'] as int?) ?? serverVersion;
-      cfg.configVersion = newVersion;
-      await ConfigRepository.instance.saveConfig(cfg);
+      // 自动找回会 reload 出新的 ServerConfig 实例，这里必须取当前实例，避免把旧 host 写回
+      final current = ConfigRepository.instance.config;
+      current.configVersion = newVersion;
+      await ConfigRepository.instance.saveConfig(current);
       await ConfigRepository.instance.reload();
       await AppDb.instance.notifyChanged();
       return MasterSyncResult(MasterSyncStatus.updated, newVersion);

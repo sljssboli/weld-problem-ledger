@@ -75,9 +75,9 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   int _index = 0;
   Timer? _updateTimer;
 
-  Future<void> _syncMasterData() async {
+  Future<void> _syncMasterData({bool forceRelocate = false}) async {
     // 主数据版本核对：服务端改线体名称/问题归属等后，启动与回到前台时静默同步；离线时静默失败。
-    try { await PreviewBus.refreshIfChanged(); } catch (_) { /* 静默 */ }
+    try { await PreviewBus.refreshIfChanged(forceRelocate: forceRelocate); } catch (_) { /* 静默 */ }
   }
 
   @override
@@ -96,7 +96,8 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _syncMasterData();
+    // 回到前台常伴随 WiFi 重连（服务器 IP 可能已变化），这里跳过自动找回冷却立即重试一次
+    if (state == AppLifecycleState.resumed) _syncMasterData(forceRelocate: true);
   }
 
   @override
