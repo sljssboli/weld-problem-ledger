@@ -261,22 +261,6 @@ public class PhoneExportImportService
                     else if (a == "failed") result.Failed++;
                 }
                 result.Importable = result.Imported + result.Failed;
-
-                using var conn = _db.Open();
-                AuditService.Write(conn, null, "admin", actorId, "import.phone_export", "import", null, null,
-                    JsonSerializer.Serialize(new
-                    {
-                        file_name = fileName,
-                        device_name = result.DeviceName,
-                        exported_at = result.ExportedAt,
-                        total_rows = result.TotalRows,
-                        imported = result.Imported,
-                        skipped = result.Skipped,
-                        invalid = result.Invalid,
-                        failed = result.Failed,
-                        photo_count = result.PhotoCount
-                    }),
-                    $"导入手机导出台账：{fileName}（{result.DeviceName}）");
             }
             else
             {
@@ -293,6 +277,26 @@ public class PhoneExportImportService
                 result.PhotoCount += p.Row.PhotoCount;
             }
             result.Rows = planned.Select(p => p.Row).ToList();
+
+            if (commit)
+            {
+                // 汇总审计必须在统计完 skipped/invalid/photo_count 之后再写
+                using var conn = _db.Open();
+                AuditService.Write(conn, null, "admin", actorId, "import.phone_export", "import", null, null,
+                    JsonSerializer.Serialize(new
+                    {
+                        file_name = fileName,
+                        device_name = result.DeviceName,
+                        exported_at = result.ExportedAt,
+                        total_rows = result.TotalRows,
+                        imported = result.Imported,
+                        skipped = result.Skipped,
+                        invalid = result.Invalid,
+                        failed = result.Failed,
+                        photo_count = result.PhotoCount
+                    }),
+                    $"导入手机导出台账：{fileName}（{result.DeviceName}）");
+            }
             return result;
         }
     }

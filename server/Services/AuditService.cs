@@ -31,20 +31,20 @@ public class AuditServiceQueries
     {
         using var conn = _db.Open();
         var where = new List<string>();
-        var args = new List<object>();
-        if (!string.IsNullOrWhiteSpace(q.EntityType)) { where.Add("entity_type = @EntityType"); args.Add(q.EntityType); }
-        if (!string.IsNullOrWhiteSpace(q.EntityId)) { where.Add("entity_id = @EntityId"); args.Add(q.EntityId); }
-        if (!string.IsNullOrWhiteSpace(q.Action)) { where.Add("action = @Action"); args.Add(q.Action); }
-        if (!string.IsNullOrWhiteSpace(q.From)) { where.Add("created_at >= @From"); args.Add(q.From); }
-        if (!string.IsNullOrWhiteSpace(q.To)) { where.Add("created_at <= @To"); args.Add(q.To); }
+        var args = new DynamicParameters();
+        if (!string.IsNullOrWhiteSpace(q.EntityType)) { where.Add("entity_type = @EntityType"); args.Add("EntityType", q.EntityType); }
+        if (!string.IsNullOrWhiteSpace(q.EntityId)) { where.Add("entity_id = @EntityId"); args.Add("EntityId", q.EntityId); }
+        if (!string.IsNullOrWhiteSpace(q.Action)) { where.Add("action = @Action"); args.Add("Action", q.Action); }
+        if (!string.IsNullOrWhiteSpace(q.From)) { where.Add("created_at >= @From"); args.Add("From", q.From); }
+        if (!string.IsNullOrWhiteSpace(q.To)) { where.Add("created_at <= @To"); args.Add("To", q.To); }
         var clause = where.Count == 0 ? "" : "WHERE " + string.Join(" AND ", where);
-        var total = conn.ExecuteScalar<int>($"SELECT COUNT(*) FROM audit_logs {clause}", new DynamicParameters(args));
+        var total = conn.ExecuteScalar<int>($"SELECT COUNT(*) FROM audit_logs {clause}", args);
         var pageSize = Math.Clamp(q.PageSize <= 0 ? 50 : q.PageSize, 1, 500);
         var page = Math.Max(1, q.Page);
         var items = conn.Query($@"SELECT id,actor_type AS actorType,actor_id AS actorId,action,entity_type AS entityType,entity_id AS entityId,
                                          before_json AS beforeJson,after_json AS afterJson,reason,created_at AS createdAt
                                   FROM audit_logs {clause} ORDER BY id DESC LIMIT {pageSize} OFFSET {(page - 1) * pageSize}",
-            new DynamicParameters(args)).ToList();
+            args).ToList();
         return new { total, page, page_size = pageSize, items };
     }
 }

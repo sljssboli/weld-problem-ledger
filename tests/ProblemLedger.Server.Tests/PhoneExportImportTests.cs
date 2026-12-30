@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using ClosedXML.Excel;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -150,6 +151,14 @@ public class PhoneExportImportTests : IDisposable
         return conn.ExecuteScalar<int>("SELECT COUNT(*) FROM audit_logs WHERE action=@a", new { a = action });
     }
 
+    private JsonElement LatestImportAuditAfter()
+    {
+        using var conn = _db.Open();
+        var json = conn.ExecuteScalar<string>("SELECT after_json FROM audit_logs WHERE action='import.phone_export' ORDER BY id DESC LIMIT 1");
+        using var doc = JsonDocument.Parse(json ?? "{}");
+        return doc.RootElement.Clone();
+    }
+
     [Fact]
     public void Preview_ClassifiesRowsWithoutWritingAnything()
     {
@@ -241,6 +250,10 @@ public class PhoneExportImportTests : IDisposable
 
         Assert.Equal(1, CountAudit("record.create"));
         Assert.Equal(1, CountAudit("import.phone_export"));
+        var auditAfter = LatestImportAuditAfter();
+        Assert.Equal(1, auditAfter.GetProperty("imported").GetInt32());
+        Assert.Equal(0, auditAfter.GetProperty("skipped").GetInt32());
+        Assert.Equal(1, auditAfter.GetProperty("photo_count").GetInt32());
     }
 
     [Fact]
@@ -258,6 +271,11 @@ public class PhoneExportImportTests : IDisposable
         Assert.Equal(0, second.Importable);
         Assert.Equal(1, second.TotalRows);
         Assert.Equal(1, CountRecords());
+        // 汇总审计里的 imported/skipped 必须是最终统计值（不是写入前的 0）
+        var auditAfter = LatestImportAuditAfter();
+        Assert.Equal(0, auditAfter.GetProperty("imported").GetInt32());
+        Assert.Equal(1, auditAfter.GetProperty("skipped").GetInt32());
+        Assert.Equal(1, auditAfter.GetProperty("total_rows").GetInt32());
         var saved = _records.GetById(id)!;
         // 白天 10:00 属于白班，业务日期为当天
         Assert.Equal("2026-12-30", saved.BusinessDate);
