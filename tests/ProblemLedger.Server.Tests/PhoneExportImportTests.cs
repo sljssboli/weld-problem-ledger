@@ -353,6 +353,43 @@ public class PhoneExportImportTests : IDisposable
     }
 
     [Fact]
+    public void Import_LegacyPackageWithoutOwnershipColumns_WarnsToFillOwnership()
+    {
+        var id = Guid.NewGuid().ToString();
+        var result = Import(BuildZip(new[] { Row(id, "2026-12-30 10:00") }), commit: true);
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal("", _records.GetById(id)!.OwnershipId);
+        Assert.Contains("缺少问题归属列", result.Rows[0].Message);
+        Assert.Contains("补填", result.Rows[0].Message);
+    }
+
+    [Fact]
+    public void Import_EmptyOwnershipCell_WarnsToFillOwnership()
+    {
+        var id = Guid.NewGuid().ToString();
+        var result = Import(BuildZip(new[] { Row(id, "2026-12-30 10:00") }, extraColumns: new[] { "线体ID", "问题归属ID" }), commit: true);
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal("", _records.GetById(id)!.OwnershipId);
+        Assert.Contains("未填写问题归属", result.Rows[0].Message);
+    }
+
+    [Fact]
+    public void Import_OwnershipResolved_NoOwnershipWarning()
+    {
+        var id = Guid.NewGuid().ToString();
+        var row = Row(id, "2026-12-30 10:00");
+        row["问题归属ID"] = "own-part";
+
+        var result = Import(BuildZip(new[] { row }, extraColumns: new[] { "线体ID", "问题归属ID" }), commit: true);
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal("own-part", _records.GetById(id)!.OwnershipId);
+        Assert.DoesNotContain("问题归属", result.Rows[0].Message);
+    }
+
+    [Fact]
     public void Preview_InvalidRows_ReportSpecificMessages()
     {
         var noStation = Guid.NewGuid().ToString();

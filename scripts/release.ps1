@@ -526,7 +526,10 @@ function Add-ReleaseHistoryEntry([string]$Tag) {
   $now = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
   $existing = $list | Where-Object { $_['tag'] -eq $Tag } | Select-Object -First 1
   if ($existing) { $existing['at'] = $now } else { $list.Add([ordered]@{ tag = $Tag; at = $now }) }
-  [IO.File]::WriteAllText($historyPath, (ConvertTo-Json @($list) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+  # PowerShell 5.1 的 ConvertTo-Json 绑定泛型 List 会报“参数类型不匹配”，先转成数组
+  $arr = $list.ToArray()
+  $json = if ($arr.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject $arr -Depth 4 }
+  [IO.File]::WriteAllText($historyPath, $json, (New-Object Text.UTF8Encoding($false)))
 }
 
 # ---------------- 主流程 ----------------

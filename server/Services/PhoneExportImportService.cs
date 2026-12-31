@@ -415,6 +415,14 @@ public class PhoneExportImportService
 
         var ownershipResolved = ResolveOwnership(ownershipIdHint, ownershipName, ownerships);
         if (ownershipResolved.Warning != null) plan.Warnings.Add(ownershipResolved.Warning);
+        else if (ownershipResolved.OwnershipId.Length == 0 && ownerships.Count > 0)
+        {
+            // 主数据已配置问题归属选项时，导入后归属为空必须提示：旧版手机导出包不含归属列，新版包也可能有行未填
+            var hasOwnershipColumns = header.Cols.ContainsKey(ColOwnershipId) || header.Cols.ContainsKey(ColOwnership);
+            plan.Warnings.Add(hasOwnershipColumns
+                ? "未填写问题归属，导入后需在台账中补填"
+                : "导出包缺少问题归属列（手机端版本较旧），导入后问题归属为空，需在台账中补填");
+        }
 
         if (uploadStatus is "已同步" or "冲突" or "有冲突")
             plan.Warnings.Add($"导出时标记为“{uploadStatus}”，但服务器不存在该记录，已补充导入");
