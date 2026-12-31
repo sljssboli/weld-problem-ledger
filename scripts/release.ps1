@@ -532,6 +532,58 @@ function Add-ReleaseHistoryEntry([string]$Tag) {
   [IO.File]::WriteAllText($historyPath, $json, (New-Object Text.UTF8Encoding($false)))
 }
 
+# 打 tag 前列出上一发布 tag 以来将进入本版本的全部提交，并标记 -Notes 可能未提及的提交（仅提醒，不阻断）。
+function Show-ReleaseNotesCoverage([string]$TagName, [string]$Notes) {
+  $prevTag = ''
+  $tags = Invoke-Native -Exe 'git' -Arguments @('tag', '--list', 'v*', '--sort=-creatordate')
+  if ($tags.ExitCode -eq 0) {
+    foreach ($t in ($tags.Output -split "`n")) {
+      $t = $t.Trim()
+      if (-not $t -or $t -eq $TagName) { continue }
+      $prevTag = $t
+      break
+    }
+  }
+  $range = if ($prevTag) { "$prevTag..HEAD" } else { 'HEAD' }
+  $log = Invoke-Native -Exe 'git' -Arguments @('log', '--format=%h|%ad|%s', '--date=format:%m-%d %H:%M', $range)
+  $commits = @()
+  if ($log.ExitCode -eq 0) {
+    foreach ($line in ($log.Output -split "`n")) {
+      $t = $line.Trim()
+      if (-not $t) { continue }
+      $parts = $t -split '\|', 3
+      if ($parts.Count -lt 3) { continue }
+      $commits += @{ Hash = $parts[0]; At = $parts[1]; Subject = $parts[2] }
+    }
+  }
+  if ($commits.Count -eq 0) { return }
+
+  $since = if ($prevTag) { "自 $prevTag 以来" } else { '全部历史' }
+  Write-Host "==> 将进入 $TagName 的提交（$since，共 $($commits.Count) 个）："
+  $notesFilled = -not [string]::IsNullOrWhiteSpace($Notes)
+  $needCheck = @()
+  $normNotes = if ($notesFilled) { ($Notes -replace '\s+', '') } else { '' }
+  foreach ($cm in $commits) {
+    $mark = ''
+    if ($notesFilled) {
+      $title = $cm.Subject
+      if ($title -match '^[A-Za-z]+(\([^)]*\))?:\s*(.+)$') { $title = $matches[2] }
+      $tokens = @([regex]::Matches($title, '[\u4e00-\u9fa5]{2,}|[A-Za-z0-9_]{3,}') | ForEach-Object { $_.Value })
+      $hit = $false
+      foreach ($tk in $tokens) { if ($normNotes.Contains($tk)) { $hit = $true; break } }
+      $mark = if ($hit) { '[已提及]' } else { '[未提及]'; $needCheck += $cm }
+    }
+    Write-Host ("      {0} {1} {2} {3}" -f $mark, $cm.Hash, $cm.At, $cm.Subject)
+  }
+  if (-not $notesFilled) {
+    Write-Host '==> 提醒：未提供 -Notes，Release 说明为空；请用 -Notes 概括以上全部提交的改动。'
+  } elseif ($needCheck.Count -gt 0) {
+    Write-Host "==> 提醒：以上标记 [未提及] 的 $($needCheck.Count) 个提交标题关键词未出现在 -Notes 中，请确认是否需要在 -Notes 里补充（Release 说明应覆盖本版本全部改动，不只是最后一个提交）。"
+  } else {
+    Write-Host '==> 已确认：-Notes 提及了以上各提交的关键词。'
+  }
+}
+
 # ---------------- 主流程 ----------------
 
 if ($VerifyOnly) {
@@ -591,6 +643,8 @@ if (-not $SkipVerify) {
 } else {
   Write-Host '==> 本地验证已跳过（-SkipVerify），docs\TEST_REPORT.md 保持原样'
 }
+
+if (-not $NoTag) { Show-ReleaseNotesCoverage -TagName $tagName -Notes $Notes }
 
 if ($DryRun) {
   $pushMode = if ($Push) { '将通过 git/API 推送' } else { '仅保留在本地（未加 -Push）' }
