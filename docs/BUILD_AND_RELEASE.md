@@ -4,7 +4,7 @@
 所有命令均以仓库根目录为工作目录（Windows PowerShell）。
 
 - 仓库：`https://github.com/sljssboli/weld-problem-ledger`（Public）
-- 当前版本：`v2.0.6`（v1.0.17 之后版本号重置为 2.0.0 作为固定正式签名新基线，Android versionCode 从 10017 → 20000；此后按 2.0.x 递增）
+- 当前版本：`v2.0.7`（v1.0.17 之后版本号重置为 2.0.0 作为固定正式签名新基线，Android versionCode 从 10017 → 20000；此后按 2.0.x 递增）
 - 一键辅助脚本：[scripts/local-run.ps1](../scripts/local-run.ps1)、[scripts/release.ps1](../scripts/release.ps1)、[scripts/publish.ps1](../scripts/publish.ps1)、[scripts/smoke.ps1](../scripts/smoke.ps1)、[scripts/source-fingerprint.ps1](../scripts/source-fingerprint.ps1)
 - 相关文档：[部署与运维手册](DEPLOYMENT.md)、[使用说明](USER_GUIDE.md)、[测试报告](TEST_REPORT.md)（当前版本 + 最近一次命令输出摘要，`release.ps1` 自动重写；历史版本归档在 `docs/test-reports/vX.Y.Z.md`）、[第三方许可证清单](../THIRD_PARTY_LICENSES.md)
 

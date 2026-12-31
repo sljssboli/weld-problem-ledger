@@ -65,8 +65,9 @@ export function PhoneExportImport({ onClose, onImported }: { onClose: () => void
         setResult(data);
         setPreview(null);
         onImported();
-        const level = data.failed > 0 || data.invalid > 0 ? 'warn' : 'success';
-        toast.push(`导入完成：成功 ${data.imported} 条，跳过 ${data.skipped} 条，校验不通过 ${data.invalid} 条，失败 ${data.failed} 条`, level);
+        const noted = data.rows.filter((r) => r.action === 'imported' && r.message.trim().length > 0).length;
+        const level = data.failed > 0 || data.invalid > 0 || noted > 0 ? 'warn' : 'success';
+        toast.push(`导入完成：成功 ${data.imported} 条${noted > 0 ? `（其中 ${noted} 条带注意提示，见「说明」列）` : ''}，跳过 ${data.skipped} 条，校验不通过 ${data.invalid} 条，失败 ${data.failed} 条`, level);
       } else {
         setPreview(data);
         setResult(null);
@@ -87,11 +88,17 @@ export function PhoneExportImport({ onClose, onImported }: { onClose: () => void
   };
 
   const shown = result ?? preview;
+  const hasNote = (r: ImportRow) => r.message.trim().length > 0;
   const rows = useMemo(() => {
     if (!shown) return [];
     if (!onlyIssues) return shown.rows;
-    return shown.rows.filter((r) => r.action === 'skip' || r.action === 'invalid' || r.action === 'failed');
+    // 已导入/待导入但带告警提示的行（如归属为空需补填）也算「有问题」，只按 action 过滤会把它们漏掉
+    return shown.rows.filter((r) => r.action === 'skip' || r.action === 'invalid' || r.action === 'failed' || hasNote(r));
   }, [shown, onlyIssues]);
+  const notedCount = useMemo(
+    () => (shown ? shown.rows.filter((r) => (r.action === 'import' || r.action === 'imported') && hasNote(r)).length : 0),
+    [shown]
+  );
 
   return (
     <Modal
@@ -141,13 +148,19 @@ export function PhoneExportImport({ onClose, onImported }: { onClose: () => void
       {shown && (
         <>
           {result ? (
-            <div className={`notice ${result.failed > 0 || result.invalid > 0 ? 'warn' : 'success'}`}>
+            <div className={`notice ${result.failed > 0 || result.invalid > 0 || notedCount > 0 ? 'warn' : 'success'}`}>
               导入完成：共 {result.totalRows} 条，成功 <b>{result.imported}</b> 条，跳过 {result.skipped} 条，校验不通过 {result.invalid} 条，失败 {result.failed} 条；照片 {result.photoCount} 张。
+              {notedCount > 0 && (
+                <><br /><b>注意：</b>其中 {notedCount} 条带有提示（如问题归属为空需在台账中补填、线体未匹配、照片缺失等），请核对下方「说明」列后到台账中补填。</>
+              )}
             </div>
           ) : (
-            <div className={`notice ${shown.importable === 0 ? 'warn' : 'success'}`}>
+            <div className={`notice ${shown.importable === 0 || notedCount > 0 ? 'warn' : 'success'}`}>
               解析预览：共 {shown.totalRows} 条，可导入 <b>{shown.importable}</b> 条，已存在/草稿跳过 {shown.skipped} 条，校验不通过 {shown.invalid} 条；照片 {shown.photoCount} 张。
               {shown.importable === 0 ? '（没有可导入的新记录）' : '（确认后才会写入服务器）'}
+              {notedCount > 0 && (
+                <><br /><b>注意：</b>{notedCount} 条可导入记录带有提示（如问题归属为空需补填、线体未匹配、照片缺失等），导入后请在台账中处理。</>
+              )}
             </div>
           )}
           <div className="small muted mb8">
@@ -156,7 +169,7 @@ export function PhoneExportImport({ onClose, onImported }: { onClose: () => void
           <div className="toolbar-row">
             <label className="small gap8">
               <input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} />
-              只看跳过 / 校验不通过 / 失败的行
+              只看跳过 / 校验不通过 / 失败 / 带提示的行
             </label>
             <span className="small muted">共显示 {rows.length} / {shown.rows.length} 行</span>
           </div>
